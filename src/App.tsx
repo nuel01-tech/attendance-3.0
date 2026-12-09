@@ -305,6 +305,7 @@ export default function App() {
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
             authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
             session?.user.is_anonymous && isStaffRoute ? <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} /> :
+            session?.user.is_anonymous && pathname === "/" ? <PublicLanding /> :
             session ? <AuthenticatedShell session={session} /> :
             pathname === "/" ? <PublicLanding /> :
             isStudentRoute ? <section className="panel-card"><p className="eyebrow">Student access</p><h1 className="section-title">Starting student sign in…</h1><p className="mt-2 text-sm text-slate-600">Preparing a secure student session. If this takes too long, return home and try again.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
