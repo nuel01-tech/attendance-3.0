@@ -49,12 +49,16 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return respond({ error: "Super Admin access is required." }, 403);
   }
 
-  let body: { applicationId?: unknown; decision?: unknown };
+  let parsedBody: unknown;
   try {
-    body = await request.json();
+    parsedBody = await request.json();
   } catch {
     return respond({ error: "A valid JSON request is required." }, 400);
   }
+  if (!parsedBody || typeof parsedBody !== "object") {
+    return respond({ error: "A valid JSON request is required." }, 400);
+  }
+  const body = parsedBody as { applicationId?: unknown; decision?: unknown };
   const applicationId = typeof body.applicationId === "string" ? body.applicationId : "";
   const decision = body.decision;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)
