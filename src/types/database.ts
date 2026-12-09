@@ -119,12 +119,8 @@ export interface Database {
     Views: Record<string, never>;
     Functions: {
       claim_student_device: {
-        Args: { p_matric_number: string; p_activation_code: string; p_device_id: string; p_user_agent?: string | null };
-        Returns: "BOUND";
-      };
-      admin_issue_student_activation_code: {
-        Args: { p_matric_number: string };
-        Returns: string;
+        Args: { p_matric_number: string; p_device_id: string; p_user_agent?: string | null };
+        Returns: "BOUND" | "CHANGE_REQUIRED";
       };
       current_lecturer_identifier: {
         Args: Record<string, never>;
