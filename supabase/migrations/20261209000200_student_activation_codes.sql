@@ -28,7 +28,7 @@ begin
   if not found then raise exception using errcode = 'P0002', message = 'Active student was not found'; end if;
   update public.student_activation_codes set expires_at = now()
     where matric_number = v_matric and used_at is null and expires_at > now();
-  v_code := upper(encode(extensions.gen_random_bytes(6), 'hex'));
+  v_code := upper(encode(extensions.gen_random_bytes(12), 'hex'));
   insert into public.student_activation_codes (matric_number, code_hash, created_by, expires_at)
     values (v_matric, encode(extensions.digest(v_code, 'sha256'), 'hex'), auth.uid(), now() + interval '48 hours');
   return v_code;
