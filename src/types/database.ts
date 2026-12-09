@@ -115,6 +115,30 @@ export interface Database {
           created_at?: string;
         }
       >;
+      lecturer_applications: Table<
+        {
+          id: string;
+          user_id: string;
+          full_name: string;
+          lecturer_identifier: string;
+          email: string;
+          status: "PENDING" | "APPROVED" | "REJECTED";
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          user_id: string;
+          full_name: string;
+          lecturer_identifier: string;
+          email: string;
+          status?: "PENDING" | "APPROVED" | "REJECTED";
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+          created_at?: string;
+        }
+      >;
     };
     Views: Record<string, never>;
     Functions: {
