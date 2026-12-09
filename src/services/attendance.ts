@@ -70,11 +70,11 @@ export async function getStudentDevice(matricNumber: string): Promise<StudentDev
 
 export async function claimStudentDevice(
   args: ClaimStudentDeviceArgs,
-): Promise<"BOUND"> {
+): Promise<"BOUND" | "CHANGE_REQUIRED"> {
   const { data, error } = await requireSupabase()
     .rpc("claim_student_device", args);
   throwOnError(error);
-  if (data !== "BOUND") {
+  if (data !== "BOUND" && data !== "CHANGE_REQUIRED") {
     throw new Error("Unexpected device-binding response.");
   }
   return data;
