@@ -15,7 +15,7 @@ import {
   type HallQrInfo,
 } from "../../services/attendance";
 import { getStableDeviceId, getUserAgent } from "../../lib/device";
-import { distanceLabel, getCurrentLocation, haversineDistanceMeters, type DeviceLocation } from "../../lib/location";
+import { distanceLabel, getCurrentLocation, haversineDistanceMeters, MAX_GPS_ACCURACY_METERS, type DeviceLocation } from "../../lib/location";
 import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
 
 type BindingMode = "loading" | "enroll" | "ready" | "phone-change";
@@ -289,7 +289,12 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const department = departments.find((item) => item.id === student?.department_id);
   const activeRequest = requests.find((request) => request.status === "PENDING");
   const canMark = Boolean(
-    hall && distance !== null && distance <= hall.allowed_radius_meters && student,
+    hall &&
+      distance !== null &&
+      distance <= hall.allowed_radius_meters &&
+      location &&
+      location.accuracy <= MAX_GPS_ACCURACY_METERS &&
+      student,
   );
 
   return (
