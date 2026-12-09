@@ -2,8 +2,6 @@ export interface DeviceLocation {
   latitude: number;
   longitude: number;
   accuracy: number;
-  sampleCount: number;
-  spreadMeters: number;
 }
 
 function readBrowserLocation(options: PositionOptions): Promise<DeviceLocation> {
@@ -13,8 +11,6 @@ function readBrowserLocation(options: PositionOptions): Promise<DeviceLocation> 
         latitude: coords.latitude,
         longitude: coords.longitude,
         accuracy: coords.accuracy,
-        sampleCount: 1,
-        spreadMeters: 0,
       }),
       reject,
       options,
@@ -22,72 +18,77 @@ function readBrowserLocation(options: PositionOptions): Promise<DeviceLocation> 
   });
 }
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1] + sorted[middle]) / 2
-    : sorted[middle];
-}
-
-function wait(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-}
-
 /**
- * Collect three fresh high-accuracy readings and use their coordinate median.
- * The spread is retained so the UI can show whether the readings agree.
- * A stable cluster is not proof of GPS accuracy; server-side geofence checks
- * remain authoritative.
+ * Read location in two stages.
+ *
+ * First request a fresh high-accuracy fix. If that request fails for a
+ * non-permission reason, or returns a very coarse fix, try the browser's
+ * network/Wi-Fi positioning as a fallback. Keep whichever reading reports
+ * the smaller uncertainty; never choose a reading because it is closer to
+ * the lecture hall.
  */
 export async function getCurrentLocation(): Promise<DeviceLocation> {
   if (!("geolocation" in navigator)) {
     throw new Error("This browser does not support location services.");
   }
 
-  const readings: DeviceLocation[] = [];
+  let highAccuracyLocation: DeviceLocation | null = null;
+  let highAccuracyError: GeolocationPositionError | null = null;
 
-  for (let index = 0; index < 3; index += 1) {
-    try {
-      const reading = await readBrowserLocation({
-        enableHighAccuracy: true,
-        timeout: 10_000,
-        maximumAge: 0,
-      });
-      readings.push(reading);
-    } catch (error) {
-      const locationError = error as GeolocationPositionError;
-      if (locationError?.code === locationError?.PERMISSION_DENIED) {
-        throw new Error("Location permission is required to mark attendance.");
-      }
-      if (locationError?.code === locationError?.TIMEOUT) {
-        throw new Error("GPS timed out before three readings were collected. Try again in an open area.");
-      }
-      throw new Error("Could not collect three GPS readings. Check your device settings and try again.");
-    }
-
-    if (index < 2) {
-      await wait(1_000);
+  try {
+    highAccuracyLocation = await readBrowserLocation({
+      enableHighAccuracy: true,
+      timeout: 6_000,
+      maximumAge: 30_000,
+    });
+  } catch (error) {
+    highAccuracyError = error as GeolocationPositionError;
+    if (highAccuracyError?.code === highAccuracyError?.PERMISSION_DENIED) {
+      throw new Error("Location permission is required to mark attendance.");
     }
   }
 
-  const latitude = median(readings.map((reading) => reading.latitude));
-  const longitude = median(readings.map((reading) => reading.longitude));
-  const accuracy = median(readings.map((reading) => reading.accuracy));
+  // A reported uncertainty above 100m is too coarse to rely on as the only
+  // reading for a small lecture-hall geofence. Try network/Wi-Fi positioning.
+  const shouldTryFallback =
+    !highAccuracyLocation || highAccuracyLocation.accuracy > 100;
 
-  const spreadMeters = Math.max(
-    ...readings.map((reading) =>
-      haversineDistanceMeters(latitude, longitude, reading.latitude, reading.longitude),
-    ),
-  );
+  if (!shouldTryFallback && highAccuracyLocation) {
+    return highAccuracyLocation;
+  }
 
-  return {
-    latitude,
-    longitude,
-    accuracy,
-    sampleCount: readings.length,
-    spreadMeters,
-  };
+  try {
+    const fallbackLocation = await readBrowserLocation({
+      enableHighAccuracy: false,
+      timeout: 10_000,
+      maximumAge: 60_000,
+    });
+
+    if (
+      !highAccuracyLocation ||
+      fallbackLocation.accuracy < highAccuracyLocation.accuracy
+    ) {
+      return fallbackLocation;
+    }
+    return highAccuracyLocation;
+  } catch (fallbackError) {
+    if (highAccuracyLocation) {
+      // Preserve a usable first reading if the fallback is unavailable.
+      return highAccuracyLocation;
+    }
+
+    const error = fallbackError as GeolocationPositionError;
+    if (error?.code === error?.PERMISSION_DENIED) {
+      throw new Error("Location permission is required to mark attendance.");
+    }
+    if (
+      error?.code === error?.TIMEOUT ||
+      highAccuracyError?.code === highAccuracyError?.TIMEOUT
+    ) {
+      throw new Error("Location lookup timed out. Try again in an open area.");
+    }
+    throw new Error("Could not read your location. Check your device settings and try again.");
+  }
 }
 
 export function haversineDistanceMeters(
