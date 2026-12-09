@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
-import type { AcademicLevel, Department, LectureSession, Student, StudentDevice } from "../../types/attendance";
+import type { Department, LectureSession, Student, StudentDevice } from "../../types/attendance";
 import { QrScanner } from "../../components/QrScanner";
 import {
   claimStudentDevice,
@@ -8,7 +8,6 @@ import {
   getStudentByAuthUserId,
   getStudentDevice,
   listActiveDepartments,
-  listAcademicLevels,
   listOpenSessionsForHall,
   listStudentDeviceChangeRequests,
   resolveHallQr,
@@ -39,13 +38,11 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const deviceId = useMemo(getStableDeviceId, []);
   const [mode, setMode] = useState<BindingMode>("loading");
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [levels, setLevels] = useState<AcademicLevel[]>([]);
   const [student, setStudent] = useState<Student | null>(null);
   const [device, setDevice] = useState<StudentDevice | null>(null);
   const [requests, setRequests] = useState<Awaited<ReturnType<typeof listStudentDeviceChangeRequests>>>([]);
   const [matricNumber, setMatricNumber] = useState("");
-  const [departmentId, setDepartmentId] = useState("");
-  const [level, setLevel] = useState<AcademicLevel | "">("");
+  const [activationCode, setActivationCode] = useState("");
   const [changeReason, setChangeReason] = useState("");
   const [requestingChange, setRequestingChange] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,16 +67,11 @@ export function StudentPortal({ user }: StudentPortalProps) {
     let active = true;
     const load = async () => {
       try {
-        const [departmentRows, levelRows, profile] = await Promise.all([
-          listActiveDepartments(),
-          listAcademicLevels(),
-          getStudentByAuthUserId(user.id),
-        ]);
+        const [departmentRows, profile] = await Promise.all([listActiveDepartments(), getStudentByAuthUserId(user.id)]);
         if (!active) {
           return;
         }
         setDepartments(departmentRows);
-        setLevels(levelRows.map((row) => row.level));
         if (!profile) {
           setMode("enroll");
           return;
@@ -87,8 +79,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
         setStudent(profile);
         setMatricNumber(profile.matric_number);
-        setDepartmentId(profile.department_id);
-        setLevel(profile.level);
         const [boundDevice, changeRows] = await Promise.all([
           getStudentDevice(profile.matric_number),
           listStudentDeviceChangeRequests(profile.matric_number),
@@ -116,8 +106,8 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
   const bindThisDevice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!level) {
-      setError("Choose your level.");
+    if (!activationCode.trim()) {
+      setError("Enter the one-time activation code issued by your administrator.");
       return;
     }
     setBusy(true);
@@ -126,14 +116,14 @@ export function StudentPortal({ user }: StudentPortalProps) {
     try {
       const result = await claimStudentDevice({
         p_matric_number: matricNumber.trim().toUpperCase(),
-        p_department_id: departmentId,
-        p_level: level,
+        p_activation_code: activationCode.trim().toUpperCase(),
         p_device_id: deviceId,
         p_user_agent: getUserAgent(),
       });
       const profile = await getStudentByAuthUserId(user.id);
       setStudent(profile);
       if (result === "BOUND") {
+        setActivationCode("");
         if (profile) {
           setDevice(await getStudentDevice(profile.matric_number));
         }
@@ -318,46 +308,17 @@ export function StudentPortal({ user }: StudentPortalProps) {
           <p className="eyebrow">Student verification</p>
           <h2 className="section-title">Bind this phone</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Enter the three details exactly as they appear in the active university roster. After verification,
-            they stay locked to this device.
+            Enter your matric number and the one-time activation code supplied by your administrator. Your student record will then be linked to this device.
           </p>
-          <form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void bindThisDevice(event)}>
-            <label className="field-label sm:col-span-2">
-              Matric number
-              <input
-                autoComplete="off"
-                required
-                value={matricNumber}
-                onChange={(event) => setMatricNumber(event.target.value.toUpperCase())}
-                placeholder="e.g. CSC/2024/001"
-              />
+          <form className="mt-6 grid gap-4" onSubmit={(event) => void bindThisDevice(event)}>
+            <label className="field-label">Matric number
+              <input autoComplete="off" required maxLength={40} value={matricNumber} onChange={(event) => setMatricNumber(event.target.value.toUpperCase())} placeholder="e.g. CSC/2024/001" />
             </label>
-            <label className="field-label">
-              Department
-              <select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
-                <option value="">Select department</option>
-                {departments.map((item) => (
-                  <option key={item.id} value={item.id}>{item.code} — {item.name}</option>
-                ))}
-              </select>
+            <label className="field-label">One-time activation code
+              <input autoComplete="one-time-code" required maxLength={24} value={activationCode} onChange={(event) => setActivationCode(event.target.value.toUpperCase())} placeholder="Enter the code from your administrator" />
             </label>
-            <label className="field-label">
-              Level
-              <select
-                required
-                value={level}
-                onChange={(event) => setLevel(
-                  event.target.value ? Number(event.target.value) as AcademicLevel : "",
-                )}
-              >
-                <option value="">Select level</option>
-                {levels.map((item) => <option key={item} value={item}>{item} Level</option>)}
-              </select>
-            </label>
-            {error && <p className="notice-error sm:col-span-2" role="alert">{error}</p>}
-            <button className="button-primary sm:col-span-2" disabled={busy || departments.length === 0}>
-              {busy ? "Verifying roster…" : "Verify and bind device"}
-            </button>
+            {error && <p className="notice-error" role="alert">{error}</p>}
+            <button className="button-primary w-full" disabled={busy || departments.length === 0}>{busy ? "Verifying and registering…" : "Register this device"}</button>
           </form>
         </section>
       ) : (

@@ -133,8 +133,7 @@ export interface SavedAttendanceSheet {
 
 export interface ClaimStudentDeviceArgs {
   p_matric_number: string;
-  p_department_id: string;
-  p_level: AcademicLevel;
+  p_activation_code: string;
   p_device_id: string;
   p_user_agent?: string | null;
 }

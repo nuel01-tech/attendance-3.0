@@ -25,138 +25,74 @@ function pathForPortal(portal: Portal): string {
   return portal === "admin" ? "/admin" : portal === "lecturer" ? "/lecturer" : "/scan";
 }
 
-function InstallCard() {
-  const { canInstall, install, installed, isIOS } = useInstallPrompt();
+function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) {
   const [message, setMessage] = useState("");
-
   const handleInstall = async () => {
     try {
-      const accepted = await install();
-      setMessage(accepted ? "Installed. You can open Attendance from your home screen." : "");
-    } catch (installError) {
-      setMessage(installError instanceof Error ? installError.message : "Installation could not be started.");
-    }
+      const accepted = await state.install();
+      setMessage(accepted ? "Installation accepted. Open Camp OOU from your home screen." : "Finish adding Camp OOU, then launch it from your home screen.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Installation could not be started."); }
   };
-
+  if (state.installed) return null;
   return (
-    <section className="flex flex-col gap-4 rounded-3xl border border-white bg-white/90 p-5 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-6">
-      <div className="flex items-start gap-4">
-        <img src="/icon.svg" alt="" className="h-14 w-14 rounded-2xl" />
-        <div>
-          <p className="text-sm font-bold uppercase tracking-[0.16em] text-forest">Install the app</p>
-          <h2 className="mt-1 text-lg font-bold text-ink">Attendance, ready on your phone</h2>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-slate-600">
-            Add the PWA to your home screen for a faster, app-like launch. An internet connection is
-            required to verify and submit attendance.
-          </p>
-          {message && <p className="mt-2 text-sm font-semibold text-forest" role="status">{message}</p>}
+    <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-4 py-10">
+      <section className="panel-card w-full">
+        <img src="/icon.svg" alt="" className="mb-6 h-16 w-16 rounded-2xl" />
+        <p className="eyebrow">Camp OOU · Student attendance</p>
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Install Camp OOU first.</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-600">Camp OOU is designed to run from your phone's home screen. Install it before registering your matric number.</p>
+        <div className="mt-6 rounded-2xl bg-canvas p-4 text-sm leading-6 text-slate-700">
+          {state.isIOS ? <>
+            <p className="font-bold text-ink">On iPhone or iPad</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5">
+              <li>Open this page in Safari, not a private tab or an in-app browser.</li>
+              <li>Tap Share, then choose <strong>Add to Home Screen</strong>.</li>
+              <li>Tap <strong>Add</strong>, close the browser tab, and launch Camp OOU from your home screen.</li>
+            </ol>
+          </> : <>
+            <p className="font-bold text-ink">On Android or desktop</p>
+            <p className="mt-2">Tap the install button when it appears. If it does not, open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+          </>}
         </div>
-      </div>
-      {installed ? (
-        <span className="rounded-full bg-mint px-4 py-2 text-sm font-semibold text-forest">
-          Installed
-        </span>
-      ) : canInstall ? (
-        <button className="button-primary shrink-0" onClick={() => void handleInstall()}>
-          Install PWA
-        </button>
-      ) : (
-        <div className="max-w-xs rounded-2xl bg-canvas px-4 py-3 text-sm text-slate-600">
-          {isIOS
-            ? <>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</>
-            : <>Open the browser menu and choose <strong>Install app</strong> or <strong>Add to Home Screen</strong>.</>}
-        </div>
-      )}
-    </section>
+        {!state.isIOS && state.canInstall && <button className="button-primary mt-5 w-full" onClick={() => void handleInstall()}>Install Camp OOU</button>}
+        {message && <p className="notice-success mt-4" role="status">{message}</p>}
+        <p className="mt-6 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">Use a normal browser window. Private/incognito browsing is unsupported because registration needs persistent device storage. Websites cannot reliably detect or block private mode.</p>
+      </section>
+    </main>
   );
 }
 
 function AuthPanel() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isSignUp, setIsSignUp] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!supabase) {
-      return;
-    }
-    setBusy(true);
-    setMessage("");
-    setError("");
+    if (!supabase) return;
+    setBusy(true); setError("");
     try {
-      if (isSignUp) {
-        const { data, error: authError } = await supabase.auth.signUp({ email, password });
-        if (authError) {
-          throw authError;
-        }
-        setMessage(data.session
-          ? "Account created. Continue with your student or lecturer portal."
-          : "Account created. Check your email to confirm, then sign in.");
-      } else {
-        const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
-        if (authError) {
-          throw authError;
-        }
-      }
+      const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+      if (authError) throw authError;
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Sign-in failed.");
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   };
-
   return (
     <section className="panel-card mx-auto w-full max-w-xl">
-      <p className="eyebrow">Secure access</p>
-      <h2 className="section-title">{isSignUp ? "Create your account" : "Sign in to continue"}</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">
-        Student accounts must match the university roster. Lecturer access is assigned by an administrator.
-      </p>
+      <p className="eyebrow">Restricted staff access</p>
+      <h2 className="section-title">Lecturer / Super Admin sign in</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-600">Students register with a matric number and one-time activation code. This sign-in is only for authorized staff.</p>
       <form className="mt-6 grid gap-4" onSubmit={(event) => void submit(event)}>
-        <label className="field-label">
-          University email
-          <input
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="name@university.edu"
-          />
+        <label className="field-label">Staff email
+          <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Staff email" />
         </label>
-        <label className="field-label">
-          Password
-          <input
-            type="password"
-            autoComplete={isSignUp ? "new-password" : "current-password"}
-            minLength={8}
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="At least 8 characters"
-          />
+        <label className="field-label">Password
+          <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
         </label>
         {error && <p className="notice-error" role="alert">{error}</p>}
-        {message && <p className="notice-success" role="status">{message}</p>}
-        <button className="button-primary w-full" disabled={busy}>
-          {busy ? "Please wait…" : isSignUp ? "Create account" : "Sign in"}
-        </button>
+        <button className="button-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <button
-        className="mt-4 text-sm font-semibold text-forest hover:underline"
-        onClick={() => {
-          setIsSignUp((current) => !current);
-          setMessage("");
-          setError("");
-        }}
-        type="button"
-      >
-        {isSignUp ? "Already have an account? Sign in" : "New here? Create an account"}
-      </button>
     </section>
   );
 }
@@ -205,10 +141,10 @@ function AuthenticatedShell({ session }: { session: Session }) {
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="eyebrow">University services</p>
-          <h1 className="text-xl font-extrabold tracking-tight text-ink">Lecture Attendance</h1>
-          <p className="mt-1 text-sm text-slate-600">{user.email}</p>
+          <h1 className="text-xl font-extrabold tracking-tight text-ink">Camp OOU</h1>
+          {!user.is_anonymous && <p className="mt-1 text-sm text-slate-600">{user.email}</p>}
         </div>
-        <button className="button-secondary" onClick={() => void signOut()}>Sign out</button>
+        {!user.is_anonymous && <button className="button-secondary" onClick={() => void signOut()}>Sign out</button>}
       </header>
       {signOutError && <p className="notice-error mb-4" role="alert">{signOutError}</p>}
 
@@ -254,66 +190,54 @@ function AuthenticatedShell({ session }: { session: Session }) {
 }
 
 export default function App() {
+  const installState = useInstallPrompt();
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const isStaffRoute = window.location.pathname === "/lecturer" || window.location.pathname === "/admin";
 
   useEffect(() => {
-    if (!supabase) {
-      setAuthLoading(false);
-      return;
-    }
-
+    if (!supabase || !installState.installed) { setAuthLoading(false); return; }
     let active = true;
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) {
-        return;
-      }
-      if (error) {
-        console.error("Could not restore the Supabase session.", error);
-      }
-      setSession(data.session);
-      setAuthLoading(false);
-    });
-
+    setAuthLoading(true);
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setAuthLoading(false);
+      if (active) { setSession(nextSession); setAuthError(""); setAuthLoading(false); }
     });
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!active) return;
+        if (data.session) setSession(data.session);
+        else if (!isStaffRoute) {
+          const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
+          if (anonError) throw anonError;
+          if (active) setSession(anonData.session);
+        }
+      } catch (error) {
+        if (active) setAuthError(error instanceof Error ? error.message : "Could not start a secure student session.");
+      } finally { if (active) setAuthLoading(false); }
+    })();
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, [installState.installed, isStaffRoute]);
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
-      <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-        <span className="h-2 w-2 rounded-full bg-forest" />
-        Campus attendance PWA
-      </div>
-      <div className="mb-6">
-        <InstallCard />
-      </div>
-
+    <>
       {!supabaseConfigured ? (
-        <section className="panel-card">
-          <p className="eyebrow">Configuration required</p>
-          <h2 className="section-title">Connect this PWA to Supabase</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Copy <code>.env.example</code> to <code>.env.local</code>, set the project URL and anon key,
-            then restart the Vite server. Never put a service-role key in the browser.
-          </p>
-        </section>
-      ) : authLoading ? (
-        <div className="panel-card text-sm text-slate-600" role="status">Restoring your secure session…</div>
-      ) : session ? (
-        <AuthenticatedShell session={session} />
-      ) : (
-        <AuthPanel />
+        <main className="mx-auto min-h-screen max-w-3xl px-4 py-10"><section className="panel-card">
+          <p className="eyebrow">Configuration required</p><h1 className="section-title">Connect Camp OOU to Supabase</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Add the Supabase project URL and publishable key to Netlify. Never put a service-role key in the browser.</p>
+        </section></main>
+      ) : !installState.installed ? <InstallGate state={installState} /> : (
+        <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
+          <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
+          {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
+            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p></section> :
+            session?.user.is_anonymous && isStaffRoute ? <AuthPanel /> :
+            session ? <AuthenticatedShell session={session} /> : <AuthPanel />}
+          <footer className="mt-8 text-center text-xs text-slate-500">Attendance checks require location permission and an active internet connection.</footer>
+        </main>
       )}
-      <footer className="mt-8 text-center text-xs text-slate-500">
-        Attendance checks require location permission and an active connection.
-      </footer>
-    </main>
+    </>
   );
 }
