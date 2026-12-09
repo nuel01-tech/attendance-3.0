@@ -142,6 +142,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      restore_student_session_by_device: {
+        Args: { p_device_id: string };
+        Returns: boolean;
+      };
       claim_student_device: {
         Args: { p_matric_number: string; p_device_id: string; p_user_agent?: string | null };
         Returns: "BOUND" | "CHANGE_REQUIRED";
