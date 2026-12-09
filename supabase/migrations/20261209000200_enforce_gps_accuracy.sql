@@ -103,9 +103,9 @@ begin
   elsif p_gps_accuracy_m > 40 then
     v_status := 'REJECTED';
     v_reason := 'GPS accuracy is too low; 40 m accuracy or better is required. Please retry in a more open area';
-  elsif v_distance > v_hall.allowed_radius_meters then
+  elsif v_distance + p_gps_accuracy_m > v_hall.allowed_radius_meters then
     v_status := 'REJECTED';
-    v_reason := 'Student is outside the allowed lecture hall radius';
+    v_reason := 'GPS uncertainty overlaps the lecture hall boundary; move closer to the hall and retry';
   elsif not v_session.is_general_course
      and v_session.department_id is distinct from v_student.department_id then
     v_status := 'REJECTED';
