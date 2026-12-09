@@ -3,7 +3,6 @@ import type { AcademicLevel, Department, Student, StudentDevice } from "../../ty
 import {
   createAdminStudent,
   importAdminStudents,
-  issueStudentActivationCode,
   listAdminDevices,
   listAdminStudents,
   unbindAdminStudentDevice,
@@ -81,8 +80,6 @@ export function StudentsPanel({ departments }: { departments: Department[] }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busyMatric, setBusyMatric] = useState("");
-  const [activationCodes, setActivationCodes] = useState<Record<string, string>>({});
-  const [issuingCodeFor, setIssuingCodeFor] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [newStudent, setNewStudent] = useState({
@@ -258,17 +255,6 @@ export function StudentsPanel({ departments }: { departments: Department[] }) {
     } finally {
       setSaving(false);
     }
-  };
-
-  const issueActivationCode = async (student: Student) => {
-    setIssuingCodeFor(student.matric_number); setError(""); setNotice("");
-    try {
-      const code = await issueStudentActivationCode(student.matric_number);
-      setActivationCodes((current) => ({ ...current, [student.matric_number]: code }));
-      setNotice(`A one-time activation code was generated for ${student.matric_number}. Share it directly with that student.`);
-    } catch (issueError) {
-      setError(issueError instanceof Error ? issueError.message : "Could not generate an activation code.");
-    } finally { setIssuingCodeFor(""); }
   };
 
   const unbindDevice = async (student: Student) => {
@@ -561,7 +547,6 @@ export function StudentsPanel({ departments }: { departments: Department[] }) {
                           </p>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          <button className="button-secondary" disabled={issuingCodeFor === student.matric_number} onClick={() => void issueActivationCode(student)} type="button">{issuingCodeFor === student.matric_number ? "Generating…" : "Issue activation code"}</button>
                           <button className="button-secondary" onClick={() => beginEdit(student)} type="button">Edit</button>
                           {device && (
                             <button className="button-secondary text-rose-700" disabled={busyMatric === student.matric_number} onClick={() => void unbindDevice(student)} type="button">
@@ -569,16 +554,6 @@ export function StudentsPanel({ departments }: { departments: Department[] }) {
                             </button>
                           )}
                         </div>
-                      </div>
-                    )}
-                    {activationCodes[student.matric_number] && (
-                      <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                        <p className="text-xs font-bold uppercase tracking-wide text-emerald-900">One-time activation code · expires in 48 hours</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-3">
-                          <code className="text-lg font-extrabold tracking-widest text-emerald-950">{activationCodes[student.matric_number]}</code>
-                          <button className="button-secondary" type="button" onClick={() => void navigator.clipboard.writeText(activationCodes[student.matric_number])}>Copy code</button>
-                        </div>
-                        <p className="mt-2 text-xs leading-5 text-emerald-900">Share privately with the student. It can be used once to register or authorize a device change.</p>
                       </div>
                     )}
                   </article>
