@@ -396,7 +396,7 @@ export default function App() {
   const isStaffRoute = isLecturerRoute || isAdminRoute;
 
   useEffect(() => {
-    if (!supabase || (!installState.installed && !isAdminRoute)) { setAuthLoading(false); return; }
+    if (!supabase || (!installState.installed && isStudentRoute)) { setAuthLoading(false); return; }
     let active = true;
     setAuthLoading(true);
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -427,7 +427,7 @@ export default function App() {
           <p className="eyebrow">Configuration required</p><h1 className="section-title">Connect Camp OOU to Supabase</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">Add the Supabase project URL and publishable key to Netlify. Never put a service-role key in the browser.</p>
         </section></main>
-      ) : !installState.installed && !isAdminRoute ? <InstallGate state={installState} /> : (
+      ) : !installState.installed && isStudentRoute ? <InstallGate state={installState} /> : (
         <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
