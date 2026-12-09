@@ -82,7 +82,7 @@ function AuthPanel() {
     <section className="panel-card mx-auto w-full max-w-xl">
       <p className="eyebrow">Restricted staff access</p>
       <h2 className="section-title">Lecturer / Super Admin sign in</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">Students register with a matric number and one-time activation code. This sign-in is only for authorized staff.</p>
+      <p className="mt-2 text-sm leading-6 text-slate-600">Students register with their matric number. This sign-in is only for authorized staff.</p>
       <form className="mt-6 grid gap-4" onSubmit={(event) => void submit(event)}>
         <label className="field-label">Staff email
           <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Staff email" />
@@ -194,10 +194,11 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
-  const isStaffRoute = window.location.pathname === "/lecturer" || window.location.pathname === "/admin";
+  const isAdminRoute = window.location.pathname === "/admin";
+  const isStaffRoute = window.location.pathname === "/lecturer" || isAdminRoute;
 
   useEffect(() => {
-    if (!supabase || !installState.installed) { setAuthLoading(false); return; }
+    if (!supabase || (!installState.installed && !isAdminRoute)) { setAuthLoading(false); return; }
     let active = true;
     setAuthLoading(true);
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -228,7 +229,7 @@ export default function App() {
           <p className="eyebrow">Configuration required</p><h1 className="section-title">Connect Camp OOU to Supabase</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">Add the Supabase project URL and publishable key to Netlify. Never put a service-role key in the browser.</p>
         </section></main>
-      ) : !installState.installed ? <InstallGate state={installState} /> : (
+      ) : !installState.installed && !isAdminRoute ? <InstallGate state={installState} /> : (
         <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
