@@ -46,6 +46,15 @@ export async function listAcademicLevels(): Promise<AcademicLevelRow[]> {
   return data ?? [];
 }
 
+export async function restoreStudentSessionByDevice(deviceId: string): Promise<boolean> {
+  const { data, error } = await requireSupabase().rpc(
+    "restore_student_session_by_device",
+    { p_device_id: deviceId },
+  );
+  throwOnError(error);
+  return data === true;
+}
+
 export async function getStudentByAuthUserId(userId: string): Promise<Student | null> {
   const { data, error } = await requireSupabase()
     .from("students")
