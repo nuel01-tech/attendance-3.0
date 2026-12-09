@@ -24,15 +24,12 @@ import {
 } from "../../services/attendance";
 import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
 
-type LecturerView = "start" | "sheets" | "requests";
-
 interface LecturerPortalProps {
   user: User;
   lecturerIdentifier: string;
 }
 
 export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps) {
-  const [view, setView] = useState<LecturerView>("start");
   const [departments, setDepartments] = useState<Department[]>([]);
   const [levels, setLevels] = useState<AcademicLevel[]>([]);
   const [hall, setHall] = useState<HallQrInfo | null>(null);
@@ -143,7 +140,6 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
       setNotice(`Session started for ${courseCode.trim().toUpperCase()} at ${hall.code}.`);
       setCourseCode("");
       await loadSessionsAndSheets();
-      setView("sheets");
       setExpandedSheetId(sessionId);
     } catch (startError) {
       setError(startError instanceof Error ? startError.message : "Could not start the lecture.");
@@ -201,12 +197,6 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
     [sheets],
   );
 
-  const menuItems: { id: LecturerView; label: string; count?: number }[] = [
-    { id: "start", label: "Start session" },
-    { id: "sheets", label: "Saved sheets" },
-    { id: "requests", label: "Phone changes", count: requests.length },
-  ];
-
   return (
     <div className="space-y-5">
       <section className="panel-card">
@@ -222,27 +212,10 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
         </div>
       </section>
 
-      <nav className="flex flex-wrap gap-2" aria-label="Lecturer features">
-        {menuItems.map((item) => (
-          <button
-            key={item.id}
-            className={`rounded-2xl px-4 py-2.5 text-sm font-bold transition ${
-              view === item.id ? "bg-forest text-white shadow-sm" : "border border-white bg-white text-slate-700"
-            }`}
-            onClick={() => setView(item.id)}
-          >
-            {item.label}
-            {item.count !== undefined && item.count > 0 && (
-              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{item.count}</span>
-            )}
-          </button>
-        ))}
-      </nav>
-
       {error && <p className="notice-error" role="alert">{error}</p>}
       {notice && <p className="notice-success" role="status">{notice}</p>}
 
-      {view === "start" && (
+      {(
         <section className="panel-card">
           <p className="eyebrow">New lecture</p>
           <h2 className="section-title">Start a session</h2>
@@ -376,7 +349,7 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
         </section>
       )}
 
-      {view === "sheets" && (
+      {(
         <section className="panel-card">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -458,7 +431,7 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
         </section>
       )}
 
-      {view === "requests" && (
+      {(
         <section className="panel-card">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
