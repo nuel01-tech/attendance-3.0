@@ -336,21 +336,7 @@ function AuthenticatedShell({ session }: { session: Session }) {
       </header>
       {signOutError && <p className="notice-error mb-4" role="alert">{signOutError}</p>}
 
-      {(canUseAdminPortal || (canUseLecturerPortal && canUseStudentPortal)) && (
-        <nav className="mb-5 flex w-fit gap-1 rounded-2xl border border-white bg-white p-1 shadow-sm" aria-label="Choose portal">
-          {(canUseAdminPortal ? ["admin", "lecturer"] as const : ["student", "lecturer"] as const).map((item) => (
-            <button
-              key={item}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold capitalize transition ${
-                portal === item ? "bg-forest text-white" : "text-slate-600 hover:bg-canvas"
-              }`}
-              onClick={() => navigateToPortal(item)}
-            >
-              {item === "admin" ? "Super Admin portal" : `${item} portal`}
-            </button>
-          ))}
-        </nav>
-      )}
+
 
       {portal === "admin" ? canUseAdminPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading Super Admin tools…</div>}>
