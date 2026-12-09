@@ -122,35 +122,163 @@ function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) 
 function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [lecturerIdentifier, setLecturerIdentifier] = useState("");
+  const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase) return;
-    setBusy(true); setError("");
+    setBusy(true);
+    setError("");
+    setNotice("");
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
-      if (authError) throw authError;
+      if (mode === "lecturer" && registering) {
+        if (password.length < 8) throw new Error("Use a password with at least 8 characters.");
+        if (!fullName.trim() || !lecturerIdentifier.trim()) {
+          throw new Error("Enter your full name and staff identifier.");
+        }
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password,
+          options: {
+            data: {
+              account_type: "lecturer",
+              full_name: fullName.trim(),
+              lecturer_identifier: lecturerIdentifier.trim().toUpperCase(),
+            },
+          },
+        });
+        if (signUpError) throw signUpError;
+        if (data.session) {
+          const { error: signOutError } = await supabase.auth.signOut();
+          if (signOutError) throw signOutError;
+          setNotice("Your lecturer application has been submitted. You can sign in after the Super Admin approves it.");
+        } else {
+          setNotice("Your registration was received. Check your email if verification is required. Lecturer access will remain pending until the Super Admin approves it.");
+        }
+        setRegistering(false);
+      } else {
+        const { error: authError } = await supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        if (authError) throw authError;
+      }
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Sign-in failed.");
-    } finally { setBusy(false); }
+      setError(submitError instanceof Error ? submitError.message : "The request could not be completed.");
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
     <section className="panel-card mx-auto w-full max-w-xl">
       <button type="button" className="mb-6 text-sm font-semibold text-forest hover:underline" onClick={onBack}>← Back to Camp OOU</button>
       <p className="eyebrow">{mode === "admin" ? "Protected administrator access" : "Lecturer workspace"}</p>
-      <h2 className="section-title">{mode === "admin" ? "Super Admin sign in" : "Lecturer sign in"}</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">{mode === "admin" ? "This protected route is reserved for the Super Admin." : "Sign in with your approved lecturer account. Lecturer registration will be available here."}</p>
+      <h2 className="section-title">{mode === "admin" ? "Super Admin sign in" : registering ? "Request lecturer access" : "Lecturer sign in"}</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-600">
+        {mode === "admin"
+          ? "This protected route is reserved for the Super Admin."
+          : registering
+            ? "Create your account request. Your account cannot access lecturer tools until it is approved."
+            : "Sign in with your approved lecturer account, or request access if you are new."}
+      </p>
       <form className="mt-6 grid gap-4" onSubmit={(event) => void submit(event)}>
-        <label className="field-label">Staff email
+        {registering && (
+          <>
+            <label className="field-label">Full name
+              <input autoComplete="name" required maxLength={120} value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Your full name" />
+            </label>
+            <label className="field-label">Lecturer / staff identifier
+              <input autoComplete="off" required maxLength={40} value={lecturerIdentifier} onChange={(event) => setLecturerIdentifier(event.target.value.toUpperCase())} placeholder="Your staff ID" />
+            </label>
+          </>
+        )}
+        <label className="field-label">Email address
           <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Staff email" />
         </label>
         <label className="field-label">Password
-          <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
+          <input type="password" autoComplete={registering ? "new-password" : "current-password"} required minLength={registering ? 8 : 1} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={registering ? "At least 8 characters" : "Password"} />
         </label>
         {error && <p className="notice-error" role="alert">{error}</p>}
-        <button className="button-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        {notice && <p className="notice-success" role="status">{notice}</p>}
+        <button className="button-primary w-full" disabled={busy}>
+          {busy ? "Please wait…" : registering ? "Submit lecturer application" : "Sign in"}
+        </button>
       </form>
+      {mode === "lecturer" && (
+        <div className="mt-5 border-t border-slate-100 pt-4 text-center text-sm">
+          <button
+            type="button"
+            className="font-semibold text-forest hover:underline"
+            onClick={() => { setRegistering(!registering); setError(""); setNotice(""); }}
+          >
+            {registering ? "Already have an account? Sign in" : "New lecturer? Create an account"}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LecturerPendingScreen({ session }: { session: Session }) {
+  const [status, setStatus] = useState<"loading" | "PENDING" | "APPROVED" | "REJECTED" | "MISSING" | "ERROR">("loading");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!supabase) return;
+    void supabase
+      .from("lecturer_applications")
+      .select("status")
+      .eq("user_id", session.user.id)
+      .maybeSingle()
+      .then(({ data, error: queryError }) => {
+        if (!active) return;
+        if (queryError) {
+          setError(queryError.message);
+          setStatus("ERROR");
+        } else if (!data) {
+          setStatus("MISSING");
+        } else {
+          setStatus(data.status);
+        }
+      });
+    return () => { active = false; };
+  }, [session.user.id]);
+
+  const signOut = async () => {
+    if (!supabase) return;
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) setError(signOutError.message);
+    else navigateToPath("/");
+  };
+
+  return (
+    <section className="panel-card mx-auto w-full max-w-xl">
+      <p className="eyebrow">Lecturer account review</p>
+      <h1 className="section-title">
+        {status === "APPROVED" ? "Your account is approved" : status === "REJECTED" ? "Application not approved" : "Lecturer access is not active yet"}
+      </h1>
+      {status === "loading" ? (
+        <p className="mt-3 text-sm text-slate-600" role="status">Checking your application status…</p>
+      ) : status === "PENDING" ? (
+        <p className="mt-3 text-sm leading-6 text-slate-600">Your application is waiting for Super Admin review. Lecturer tools will unlock after approval.</p>
+      ) : status === "APPROVED" ? (
+        <p className="mt-3 text-sm leading-6 text-slate-600">Your approval is recorded. Sign out and sign in again so your secure access token can refresh.</p>
+      ) : status === "REJECTED" ? (
+        <p className="mt-3 text-sm leading-6 text-slate-600">Your request was not approved. Please contact the Camp OOU administrator if you believe this is a mistake.</p>
+      ) : status === "MISSING" ? (
+        <p className="mt-3 text-sm leading-6 text-slate-600">This account has no lecturer application. Sign out and submit a lecturer access request.</p>
+      ) : (
+        <p className="notice-error mt-4" role="alert">{error || "Could not verify your application."}</p>
+      )}
+      {error && status !== "ERROR" && <p className="notice-error mt-4" role="alert">{error}</p>}
+      <button className="button-secondary mt-6 w-full" type="button" onClick={() => void signOut()}>Sign out</button>
     </section>
   );
 }
@@ -306,6 +434,7 @@ export default function App() {
             authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
             session?.user.is_anonymous && isStaffRoute ? <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} /> :
             session?.user.is_anonymous && pathname === "/" ? <PublicLanding /> :
+            session && !session.user.is_anonymous && !["lecturer", "super_admin"].includes(String(session.user.app_metadata.role ?? "")) ? <LecturerPendingScreen session={session} /> :
             session ? <AuthenticatedShell session={session} /> :
             pathname === "/" ? <PublicLanding /> :
             isStudentRoute ? <section className="panel-card"><p className="eyebrow">Student access</p><h1 className="section-title">Starting student sign in…</h1><p className="mt-2 text-sm text-slate-600">Preparing a secure student session. If this takes too long, return home and try again.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
