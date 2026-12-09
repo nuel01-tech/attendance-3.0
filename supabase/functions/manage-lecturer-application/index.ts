@@ -29,7 +29,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405);
 
   const authorization = request.headers.get("Authorization");
-  const bearerToken = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearerToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!authorization || !bearerToken) return respond({ error: "A signed-in Super Admin is required." }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");

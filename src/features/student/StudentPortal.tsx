@@ -14,7 +14,7 @@ import {
   resolveHallQr,
   submitAttendance,
   type HallQrInfo,
-} from "../../services/attendance";
+} from "../../services/studentAttendance";
 import { getStableDeviceId, getUserAgent } from "../../lib/device";
 import { distanceLabel, getCurrentLocation, haversineDistanceMeters, MAX_GPS_ACCURACY_METERS, type DeviceLocation } from "../../lib/location";
 import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
