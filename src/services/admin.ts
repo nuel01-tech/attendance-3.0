@@ -240,15 +240,6 @@ export async function updateAdminStudent(
   throwOnError(error);
 }
 
-export async function issueStudentActivationCode(matricNumber: string): Promise<string> {
-  const { data, error } = await requireSupabase().rpc("admin_issue_student_activation_code", {
-    p_matric_number: matricNumber.trim().toUpperCase(),
-  });
-  throwOnError(error);
-  if (!data) throw new Error("The activation code was not generated.");
-  return data;
-}
-
 export async function unbindAdminStudentDevice(matricNumber: string): Promise<void> {
   const { error } = await requireSupabase()
     .from("student_devices")
