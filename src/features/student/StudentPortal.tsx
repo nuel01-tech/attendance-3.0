@@ -5,6 +5,7 @@ import { QrScanner } from "../../components/QrScanner";
 import {
   claimStudentDevice,
   createDeviceChangeRequest,
+  restoreStudentSessionByDevice,
   getStudentByAuthUserId,
   getStudentDevice,
   listActiveDepartments,
@@ -66,6 +67,11 @@ export function StudentPortal({ user }: StudentPortalProps) {
     let active = true;
     const load = async () => {
       try {
+        // A new anonymous Supabase session gets a new user ID after sign-out.
+        // Restore the roster link only when this browser still has its active bound device ID.
+        if (user.is_anonymous) {
+          await restoreStudentSessionByDevice(deviceId);
+        }
         const [departmentRows, profile] = await Promise.all([listActiveDepartments(), getStudentByAuthUserId(user.id)]);
         if (!active) {
           return;
