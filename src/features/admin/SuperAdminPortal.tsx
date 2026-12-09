@@ -6,8 +6,9 @@ import { AdminDeviceChangesPanel, AdminSavedSheetsPanel } from "./AdminRecordsPa
 import { DepartmentsPanel } from "./DepartmentsPanel";
 import { HallsPanel } from "./HallsPanel";
 import { StudentsPanel } from "./StudentsPanel";
+import { LecturerApprovalsPanel } from "./LecturerApprovalsPanel";
 
-type AdminView = "halls" | "students" | "departments" | "sheets" | "requests";
+type AdminView = "halls" | "students" | "departments" | "sheets" | "requests" | "lecturers";
 
 interface SuperAdminPortalProps {
   user: User;
@@ -49,6 +50,7 @@ export function SuperAdminPortal({ user }: SuperAdminPortalProps) {
     { id: "departments", label: "Departments" },
     { id: "sheets", label: "Saved sheets" },
     { id: "requests", label: "Device audit" },
+    { id: "lecturers", label: "Lecturer access" },
   ];
 
   return (
@@ -92,6 +94,7 @@ export function SuperAdminPortal({ user }: SuperAdminPortalProps) {
       {view === "departments" && <DepartmentsPanel onChanged={loadDepartments} />}
       {view === "sheets" && <AdminSavedSheetsPanel />}
       {view === "requests" && <AdminDeviceChangesPanel />}
+      {view === "lecturers" && <LecturerApprovalsPanel />}
     </div>
   );
 }
