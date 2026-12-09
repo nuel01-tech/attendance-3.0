@@ -42,7 +42,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const [device, setDevice] = useState<StudentDevice | null>(null);
   const [requests, setRequests] = useState<Awaited<ReturnType<typeof listStudentDeviceChangeRequests>>>([]);
   const [matricNumber, setMatricNumber] = useState("");
-  const [activationCode, setActivationCode] = useState("");
   const [changeReason, setChangeReason] = useState("");
   const [requestingChange, setRequestingChange] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,24 +105,18 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
   const bindThisDevice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activationCode.trim()) {
-      setError("Enter the one-time activation code issued by your administrator.");
-      return;
-    }
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const result = await claimStudentDevice({
         p_matric_number: matricNumber.trim().toUpperCase(),
-        p_activation_code: activationCode.trim().toUpperCase(),
         p_device_id: deviceId,
         p_user_agent: getUserAgent(),
       });
       const profile = await getStudentByAuthUserId(user.id);
       setStudent(profile);
       if (result === "BOUND") {
-        setActivationCode("");
         if (profile) {
           setDevice(await getStudentDevice(profile.matric_number));
         }
@@ -308,14 +301,11 @@ export function StudentPortal({ user }: StudentPortalProps) {
           <p className="eyebrow">Student verification</p>
           <h2 className="section-title">Bind this phone</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Enter your matric number and the one-time activation code supplied by your administrator. Your student record will then be linked to this device.
+            Enter the matric number on the official student roster. Your student record will then be linked to this device.
           </p>
           <form className="mt-6 grid gap-4" onSubmit={(event) => void bindThisDevice(event)}>
             <label className="field-label">Matric number
               <input autoComplete="off" required maxLength={40} value={matricNumber} onChange={(event) => setMatricNumber(event.target.value.toUpperCase())} placeholder="e.g. CSC/2024/001" />
-            </label>
-            <label className="field-label">One-time activation code
-              <input autoComplete="one-time-code" required maxLength={24} value={activationCode} onChange={(event) => setActivationCode(event.target.value.toUpperCase())} placeholder="Enter the code from your administrator" />
             </label>
             {error && <p className="notice-error" role="alert">{error}</p>}
             <button className="button-primary w-full" disabled={busy || departments.length === 0}>{busy ? "Verifying and registering…" : "Register this device"}</button>
