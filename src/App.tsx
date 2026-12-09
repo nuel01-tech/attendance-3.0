@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
-import { supabase, supabaseConfigured } from "./lib/supabase";
+import { studentSupabase, supabase, supabaseConfigured } from "./lib/supabase";
 import { LecturerPortal } from "./features/lecturer/LecturerPortal";
 import { StudentPortal } from "./features/student/StudentPortal";
 
@@ -382,28 +382,55 @@ export default function App() {
   const isStaffRoute = isLecturerRoute || isAdminRoute;
 
   useEffect(() => {
-    if (!supabase || (!installState.installed && isStudentRoute)) { setAuthLoading(false); return; }
+    // Student and staff identities must never share one persisted Supabase session.
+    const authClient = isStudentRoute ? studentSupabase : supabase;
+    if (!authClient || (isStudentRoute && !installState.installed)) {
+      setAuthLoading(false);
+      setSession(null);
+      return;
+    }
+
     let active = true;
     setAuthLoading(true);
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) { setSession(nextSession); setAuthError(""); setAuthLoading(false); }
+    setAuthError("");
+
+    const { data: listener } = authClient.auth.onAuthStateChange((_event, nextSession) => {
+      if (active) {
+        setSession(nextSession);
+        setAuthError("");
+        setAuthLoading(false);
+      }
     });
+
     void (async () => {
       try {
-        const { data, error } = await supabase.auth.getSession();
+        const { data, error } = await authClient.auth.getSession();
         if (error) throw error;
         if (!active) return;
-        if (data.session) setSession(data.session);
-        else if (isStudentRoute) {
-          const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
+
+        if (data.session) {
+          setSession(data.session);
+        } else if (isStudentRoute) {
+          const { data: anonData, error: anonError } = await authClient.auth.signInAnonymously();
           if (anonError) throw anonError;
           if (active) setSession(anonData.session);
+        } else {
+          setSession(null);
         }
       } catch (error) {
-        if (active) setAuthError(error instanceof Error ? error.message : "Could not start a secure student session.");
-      } finally { if (active) setAuthLoading(false); }
+        if (active) {
+          setSession(null);
+          setAuthError(error instanceof Error ? error.message : "Could not start a secure app session.");
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
     })();
-    return () => { active = false; listener.subscription.unsubscribe(); };
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, [installState.installed, isStaffRoute, isStudentRoute]);
 
   return (
