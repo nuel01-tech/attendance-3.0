@@ -199,9 +199,9 @@ export function StudentPortal({ user }: StudentPortalProps) {
       setLocation(coordinates);
       setDistance(meters);
       setSessions(await listOpenSessionsForHall(hallInfo.id));
-      if (meters > hallInfo.allowed_radius_meters) {
+      if (meters + coordinates.accuracy > hallInfo.allowed_radius_meters) {
         setQrError(
-          `You are ${distanceLabel(meters)} from ${hallInfo.code}; the permitted radius is ${hallInfo.allowed_radius_meters} m. GPS reports ±${Math.round(coordinates.accuracy)} m accuracy.`,
+          `Your location cannot be confirmed inside ${hallInfo.code}. You are ${distanceLabel(meters)} away with ±${Math.round(coordinates.accuracy)} m GPS uncertainty; move closer to the hall and retry.`,
         );
       }
     } catch (locationError) {
@@ -254,9 +254,9 @@ export function StudentPortal({ user }: StudentPortalProps) {
       );
       setLocation(currentLocation);
       setDistance(currentDistance);
-      if (currentDistance > hall.allowed_radius_meters) {
+      if (currentDistance + currentLocation.accuracy > hall.allowed_radius_meters) {
         throw new Error(
-          `You are ${distanceLabel(currentDistance)} from ${hall.code}; move within ${hall.allowed_radius_meters} m and try again. GPS reports ±${Math.round(currentLocation.accuracy)} m accuracy.`,
+          `Your location cannot be confirmed inside ${hall.code}. You are ${distanceLabel(currentDistance)} away with ±${Math.round(currentLocation.accuracy)} m GPS uncertainty; move closer to the hall and retry.`,
         );
       }
 
@@ -291,8 +291,8 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const canMark = Boolean(
     hall &&
       distance !== null &&
-      distance <= hall.allowed_radius_meters &&
       location &&
+      distance + location.accuracy <= hall.allowed_radius_meters &&
       location.accuracy <= MAX_GPS_ACCURACY_METERS &&
       student,
   );
