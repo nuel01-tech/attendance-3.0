@@ -25,6 +25,63 @@ function pathForPortal(portal: Portal): string {
   return portal === "admin" ? "/admin" : portal === "lecturer" ? "/lecturer" : "/scan";
 }
 
+function navigateToPath(path: string): void {
+  window.history.pushState({}, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+function PublicLanding() {
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-center px-4 py-12 sm:px-7">
+      <div className="mb-16 flex items-center gap-3">
+        <img src="/icon.svg" alt="" className="h-11 w-11 rounded-xl" />
+        <div>
+          <p className="text-sm font-extrabold tracking-tight text-ink">Camp OOU</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">University attendance</p>
+        </div>
+      </div>
+      <section className="grid items-end gap-10 md:grid-cols-[1.1fr_0.9fr]">
+        <div className="pb-3">
+          <p className="eyebrow">A simpler campus experience</p>
+          <h1 className="mt-4 max-w-2xl text-4xl font-extrabold leading-[1.08] tracking-tight text-ink sm:text-6xl">
+            Attendance, made clear.
+          </h1>
+          <p className="mt-5 max-w-xl text-base leading-7 text-slate-600">
+            A secure place for students and lecturers to manage lecture attendance at OOU.
+          </p>
+        </div>
+        <div className="grid gap-3">
+          <button
+            className="group flex min-h-28 items-center justify-between rounded-2xl bg-forest px-6 py-5 text-left text-white transition hover:bg-emerald-900 focus:outline-none focus:ring-2 focus:ring-forest focus:ring-offset-2"
+            onClick={() => navigateToPath("/scan")}
+            type="button"
+          >
+            <span>
+              <span className="block text-lg font-bold">Student sign in</span>
+              <span className="mt-1 block text-sm text-white/75">Continue with your matric number</span>
+            </span>
+            <span aria-hidden="true" className="text-2xl transition-transform group-hover:translate-x-1">→</span>
+          </button>
+          <button
+            className="group flex min-h-28 items-center justify-between rounded-2xl border border-slate-200 bg-white px-6 py-5 text-left text-ink transition hover:border-forest focus:outline-none focus:ring-2 focus:ring-forest focus:ring-offset-2"
+            onClick={() => navigateToPath("/lecturer")}
+            type="button"
+          >
+            <span>
+              <span className="block text-lg font-bold">Lecturer sign in</span>
+              <span className="mt-1 block text-sm text-slate-500">Sign in or request lecturer access</span>
+            </span>
+            <span aria-hidden="true" className="text-2xl text-forest transition-transform group-hover:translate-x-1">→</span>
+          </button>
+        </div>
+      </section>
+      <footer className="mt-20 border-t border-slate-200 pt-5 text-xs text-slate-500">
+        Camp OOU · Secure university attendance
+      </footer>
+    </main>
+  );
+}
+
 function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) {
   const [message, setMessage] = useState("");
   const handleInstall = async () => {
@@ -62,7 +119,7 @@ function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) 
   );
 }
 
-function AuthPanel() {
+function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,9 +137,10 @@ function AuthPanel() {
   };
   return (
     <section className="panel-card mx-auto w-full max-w-xl">
-      <p className="eyebrow">Restricted staff access</p>
-      <h2 className="section-title">Lecturer / Super Admin sign in</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">Students register with their matric number. This sign-in is only for authorized staff.</p>
+      <button type="button" className="mb-6 text-sm font-semibold text-forest hover:underline" onClick={onBack}>← Back to Camp OOU</button>
+      <p className="eyebrow">{mode === "admin" ? "Protected administrator access" : "Lecturer workspace"}</p>
+      <h2 className="section-title">{mode === "admin" ? "Super Admin sign in" : "Lecturer sign in"}</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-600">{mode === "admin" ? "This protected route is reserved for the Super Admin." : "Sign in with your approved lecturer account. Lecturer registration will be available here."}</p>
       <form className="mt-6 grid gap-4" onSubmit={(event) => void submit(event)}>
         <label className="field-label">Staff email
           <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Staff email" />
@@ -133,7 +191,9 @@ function AuthenticatedShell({ session }: { session: Session }) {
     const { error } = await supabase.auth.signOut();
     if (error) {
       setSignOutError(error.message);
+      return;
     }
+    navigateToPath("/");
   };
 
   return (
@@ -194,8 +254,18 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
-  const isAdminRoute = window.location.pathname === "/admin";
-  const isStaffRoute = window.location.pathname === "/lecturer" || isAdminRoute;
+  const [pathname, setPathname] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const syncPathname = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", syncPathname);
+    return () => window.removeEventListener("popstate", syncPathname);
+  }, []);
+
+  const isAdminRoute = pathname === "/admin";
+  const isLecturerRoute = pathname === "/lecturer";
+  const isStudentRoute = pathname === "/scan";
+  const isStaffRoute = isLecturerRoute || isAdminRoute;
 
   useEffect(() => {
     if (!supabase || (!installState.installed && !isAdminRoute)) { setAuthLoading(false); return; }
@@ -210,7 +280,7 @@ export default function App() {
         if (error) throw error;
         if (!active) return;
         if (data.session) setSession(data.session);
-        else if (!isStaffRoute) {
+        else if (isStudentRoute) {
           const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
           if (anonError) throw anonError;
           if (active) setSession(anonData.session);
@@ -220,7 +290,7 @@ export default function App() {
       } finally { if (active) setAuthLoading(false); }
     })();
     return () => { active = false; listener.subscription.unsubscribe(); };
-  }, [installState.installed, isStaffRoute]);
+  }, [installState.installed, isStaffRoute, isStudentRoute]);
 
   return (
     <>
@@ -233,9 +303,12 @@ export default function App() {
         <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
-            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p></section> :
-            session?.user.is_anonymous && isStaffRoute ? <AuthPanel /> :
-            session ? <AuthenticatedShell session={session} /> : <AuthPanel />}
+            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
+            session?.user.is_anonymous && isStaffRoute ? <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} /> :
+            session ? <AuthenticatedShell session={session} /> :
+            pathname === "/" ? <PublicLanding /> :
+            isStudentRoute ? <section className="panel-card"><p className="eyebrow">Student access</p><h1 className="section-title">Starting student sign in…</h1><p className="mt-2 text-sm text-slate-600">Preparing a secure student session. If this takes too long, return home and try again.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
+            <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} />}
           <footer className="mt-8 text-center text-xs text-slate-500">Attendance checks require location permission and an active internet connection.</footer>
         </main>
       )}
