@@ -1,0 +1,4 @@
+project_id = "attendance-3-0"
+
+[functions.admin-health]
+verify_jwt = true

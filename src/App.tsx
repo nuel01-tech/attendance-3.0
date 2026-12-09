@@ -10,6 +10,21 @@ const SuperAdminPortal = lazy(() =>
   import("./features/admin/SuperAdminPortal").then((module) => ({ default: module.SuperAdminPortal })),
 );
 
+function portalFromPath(pathname: string): Portal | null {
+  if (pathname === "/scan") return "student";
+  if (pathname === "/lecturer") return "lecturer";
+  if (pathname === "/admin") return "admin";
+  return null;
+}
+
+function defaultPortalForRole(role: unknown): Portal {
+  return role === "super_admin" ? "admin" : role === "lecturer" ? "lecturer" : "student";
+}
+
+function pathForPortal(portal: Portal): string {
+  return portal === "admin" ? "/admin" : portal === "lecturer" ? "/lecturer" : "/scan";
+}
+
 function InstallCard() {
   const { canInstall, install, installed, isIOS } = useInstallPrompt();
   const [message, setMessage] = useState("");
@@ -147,12 +162,9 @@ function AuthPanel() {
 }
 
 function AuthenticatedShell({ session }: { session: Session }) {
-  const [portal, setPortal] = useState<Portal>(
-    session.user.app_metadata.role === "super_admin"
-      ? "admin"
-      : session.user.app_metadata.role === "lecturer"
-        ? "lecturer"
-        : "student",
+  const [portal, setPortal] = useState<Portal>(() =>
+    portalFromPath(window.location.pathname)
+      ?? defaultPortalForRole(session.user.app_metadata.role),
   );
   const [signOutError, setSignOutError] = useState("");
   const user = session.user;
@@ -164,10 +176,19 @@ function AuthenticatedShell({ session }: { session: Session }) {
     (user.app_metadata.lecturer_identifier as string | undefined) ?? user.email ?? "";
 
   useEffect(() => {
-    setPortal(
-      role === "super_admin" ? "admin" : role === "lecturer" ? "lecturer" : "student",
-    );
+    const syncPortalFromPath = () => {
+      setPortal(portalFromPath(window.location.pathname) ?? defaultPortalForRole(role));
+    };
+    window.addEventListener("popstate", syncPortalFromPath);
+    syncPortalFromPath();
+    return () => window.removeEventListener("popstate", syncPortalFromPath);
   }, [role]);
+
+  const navigateToPortal = (nextPortal: Portal) => {
+    setPortal(nextPortal);
+    const query = nextPortal === "student" ? window.location.search : "";
+    window.history.pushState({}, "", `${pathForPortal(nextPortal)}${query}`);
+  };
 
   const signOut = async () => {
     if (!supabase) {
@@ -199,7 +220,7 @@ function AuthenticatedShell({ session }: { session: Session }) {
               className={`rounded-xl px-4 py-2 text-sm font-semibold capitalize transition ${
                 portal === item ? "bg-forest text-white" : "text-slate-600 hover:bg-canvas"
               }`}
-              onClick={() => setPortal(item)}
+              onClick={() => navigateToPortal(item)}
             >
               {item === "admin" ? "Super Admin portal" : `${item} portal`}
             </button>
@@ -207,17 +228,25 @@ function AuthenticatedShell({ session }: { session: Session }) {
         </nav>
       )}
 
-      {portal === "admin" && canUseAdminPortal ? (
+      {portal === "admin" ? canUseAdminPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading Super Admin tools…</div>}>
           <SuperAdminPortal user={user} />
         </Suspense>
-      ) : portal === "student" && canUseStudentPortal ? (
-        <StudentPortal user={user} />
-      ) : canUseLecturerPortal ? (
+      ) : (
+        <section className="panel-card">
+          <p className="notice-error">Super Admin access is required for this route.</p>
+        </section>
+      ) : portal === "lecturer" ? canUseLecturerPortal ? (
         <LecturerPortal user={user} lecturerIdentifier={lecturerIdentifier} />
       ) : (
         <section className="panel-card">
-          <p className="notice-error">This account is not assigned the lecturer role.</p>
+          <p className="notice-error">Lecturer access is required for this route.</p>
+        </section>
+      ) : canUseStudentPortal ? (
+        <StudentPortal user={user} />
+      ) : (
+        <section className="panel-card">
+          <p className="notice-error">Student access is required for this route.</p>
         </section>
       )}
     </>

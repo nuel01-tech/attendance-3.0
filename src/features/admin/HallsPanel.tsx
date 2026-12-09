@@ -45,7 +45,7 @@ async function hashToken(token: string): Promise<string> {
 }
 
 async function makeQrCard(result: AdminHallQrResult): Promise<QrCard> {
-  const url = `${window.location.origin}/?hall=${encodeURIComponent(result.qr_token)}`;
+  const url = `${window.location.origin}/scan?hall=${encodeURIComponent(result.qr_token)}`;
   const image = await QRCode.toDataURL(url, {
     errorCorrectionLevel: "M",
     margin: 2,
