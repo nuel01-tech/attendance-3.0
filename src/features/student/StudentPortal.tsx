@@ -19,7 +19,7 @@ import { getStableDeviceId, getUserAgent } from "../../lib/device";
 import { distanceLabel, getCurrentLocation, haversineDistanceMeters, MAX_GPS_ACCURACY_METERS, type DeviceLocation } from "../../lib/location";
 import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
 
-type BindingMode = "loading" | "enroll" | "ready" | "phone-change";
+type BindingMode = "loading" | "enroll" | "ready" | "phone-change" | "error";
 
 interface StudentPortalProps {
   user: User;
@@ -99,7 +99,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
       } catch (loadError) {
         if (active) {
           setError(loadError instanceof Error ? loadError.message : "Could not load student details.");
-          setMode("enroll");
+          setMode("error");
         }
       }
     };
@@ -307,6 +307,14 @@ export function StudentPortal({ user }: StudentPortalProps) {
     <div className="space-y-5">
       {mode === "loading" ? (
         <section className="panel-card text-sm text-slate-600" role="status">Checking your roster and device…</section>
+      ) : mode === "error" ? (
+        <section className="panel-card">
+          <p className="eyebrow">Student access</p>
+          <h2 className="section-title">Could not restore this device</h2>
+          <p className="notice-error mt-4" role="alert">{error}</p>
+          <p className="mt-3 text-sm leading-6 text-slate-600">Your existing device binding has not been changed. Check the connection and required Supabase setup, then retry.</p>
+          <button className="button-secondary mt-5" type="button" onClick={() => window.location.reload()}>Try again</button>
+        </section>
       ) : mode === "enroll" ? (
         <section className="panel-card">
           <p className="eyebrow">Student verification</p>
