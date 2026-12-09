@@ -201,7 +201,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
       setSessions(await listOpenSessionsForHall(hallInfo.id));
       if (meters > hallInfo.allowed_radius_meters) {
         setQrError(
-          `You are ${distanceLabel(meters)} from ${hallInfo.code}; the permitted radius is ${hallInfo.allowed_radius_meters} m. GPS reports ±${Math.round(coordinates.accuracy)} m accuracy across ${coordinates.sampleCount} readings (spread ±${Math.round(coordinates.spreadMeters)} m).`,
+          `You are ${distanceLabel(meters)} from ${hallInfo.code}; the permitted radius is ${hallInfo.allowed_radius_meters} m. GPS reports ±${Math.round(coordinates.accuracy)} m accuracy.`,
         );
       }
     } catch (locationError) {
@@ -256,7 +256,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
       setDistance(currentDistance);
       if (currentDistance > hall.allowed_radius_meters) {
         throw new Error(
-          `You are ${distanceLabel(currentDistance)} from ${hall.code}; move within ${hall.allowed_radius_meters} m and try again. GPS reports ±${Math.round(currentLocation.accuracy)} m accuracy across ${currentLocation.sampleCount} readings (spread ±${Math.round(currentLocation.spreadMeters)} m).`,
+          `You are ${distanceLabel(currentDistance)} from ${hall.code}; move within ${hall.allowed_radius_meters} m and try again. GPS reports ±${Math.round(currentLocation.accuracy)} m accuracy.`,
         );
       }
 
@@ -457,7 +457,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
                     </div>
                     <p className="text-sm text-slate-700">
                       {distance === null ? "Location not checked" : `${distanceLabel(distance)} away`}
-                      {location && ` · GPS ±${Math.round(location.accuracy)} m · ${location.sampleCount} readings · spread ±${Math.round(location.spreadMeters)} m`}
+                      {location && ` · GPS ±${Math.round(location.accuracy)} m` }
                     </p>
                   </div>
                   {qrError && <p className="notice-error mt-4" role="alert">{qrError}</p>}
