@@ -18,77 +18,43 @@ function readBrowserLocation(options: PositionOptions): Promise<DeviceLocation> 
   });
 }
 
+export const MAX_GPS_ACCURACY_METERS = 40;
+
 /**
- * Read location in two stages.
- *
- * First request a fresh high-accuracy fix. If that request fails for a
- * non-permission reason, or returns a very coarse fix, try the browser's
- * network/Wi-Fi positioning as a fallback. Keep whichever reading reports
- * the smaller uncertainty; never choose a reading because it is closer to
- * the lecture hall.
+ * Read one fresh, high-accuracy location fix. Attendance does not use cached
+ * coordinates or a coarse fallback: fixes worse than the configured quality
+ * limit are rejected and the student is asked to retry.
  */
 export async function getCurrentLocation(): Promise<DeviceLocation> {
   if (!("geolocation" in navigator)) {
     throw new Error("This browser does not support location services.");
   }
 
-  let highAccuracyLocation: DeviceLocation | null = null;
-  let highAccuracyError: GeolocationPositionError | null = null;
-
+  let coordinates: DeviceLocation;
   try {
-    highAccuracyLocation = await readBrowserLocation({
+    coordinates = await readBrowserLocation({
       enableHighAccuracy: true,
-      timeout: 6_000,
-      maximumAge: 30_000,
+      timeout: 15_000,
+      maximumAge: 0,
     });
   } catch (error) {
-    highAccuracyError = error as GeolocationPositionError;
-    if (highAccuracyError?.code === highAccuracyError?.PERMISSION_DENIED) {
+    const locationError = error as GeolocationPositionError;
+    if (locationError?.code === locationError?.PERMISSION_DENIED) {
       throw new Error("Location permission is required to mark attendance.");
     }
-  }
-
-  // A reported uncertainty above 100m is too coarse to rely on as the only
-  // reading for a small lecture-hall geofence. Try network/Wi-Fi positioning.
-  const shouldTryFallback =
-    !highAccuracyLocation || highAccuracyLocation.accuracy > 100;
-
-  if (!shouldTryFallback && highAccuracyLocation) {
-    return highAccuracyLocation;
-  }
-
-  try {
-    const fallbackLocation = await readBrowserLocation({
-      enableHighAccuracy: false,
-      timeout: 10_000,
-      maximumAge: 60_000,
-    });
-
-    if (
-      !highAccuracyLocation ||
-      fallbackLocation.accuracy < highAccuracyLocation.accuracy
-    ) {
-      return fallbackLocation;
-    }
-    return highAccuracyLocation;
-  } catch (fallbackError) {
-    if (highAccuracyLocation) {
-      // Preserve a usable first reading if the fallback is unavailable.
-      return highAccuracyLocation;
-    }
-
-    const error = fallbackError as GeolocationPositionError;
-    if (error?.code === error?.PERMISSION_DENIED) {
-      throw new Error("Location permission is required to mark attendance.");
-    }
-    if (
-      error?.code === error?.TIMEOUT ||
-      highAccuracyError?.code === highAccuracyError?.TIMEOUT
-    ) {
-      throw new Error("Location lookup timed out. Try again in an open area.");
+    if (locationError?.code === locationError?.TIMEOUT) {
+      throw new Error("Location lookup timed out. Move to an open area and try again.");
     }
     throw new Error("Could not read your location. Check your device settings and try again.");
   }
+
+  if (!Number.isFinite(coordinates.accuracy) || coordinates.accuracy > MAX_GPS_ACCURACY_METERS) {
+    throw new Error(
+      `GPS accuracy is ±${Math.round(coordinates.accuracy)} m. Camp OOU requires 40 m accuracy or better; move to a more open area and retry.`,
+    );
+  }
+
+  return coordinates;
 }
 
 export function haversineDistanceMeters(
