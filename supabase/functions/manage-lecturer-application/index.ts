@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-supabase-api-version",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-supabase-api-version, x-region",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
 };
@@ -18,7 +18,7 @@ function readPublishableKey(): string | null {
       const keys: Record<string, unknown> = JSON.parse(keysJson);
       if (typeof keys.default === "string") return keys.default;
     } catch {
-      return null;
+      // Fall back to SUPABASE_ANON_KEY below.
     }
   }
   return Deno.env.get("SUPABASE_ANON_KEY") ?? null;
@@ -29,7 +29,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method !== "POST") return respond({ error: "Method not allowed." }, 405);
 
   const authorization = request.headers.get("Authorization");
-  const bearerToken = authorization?.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearerToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!authorization || !bearerToken) return respond({ error: "A signed-in Super Admin is required." }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -45,7 +45,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   });
   const { data: callerData, error: callerError } = await callerClient.auth.getUser(bearerToken);
   if (callerError || !callerData.user) return respond({ error: "The access token is invalid or expired." }, 401);
-  if (callerData.user.app_metadata.role !== "super_admin") {
+  if (callerData.user.app_metadata?.role !== "super_admin") {
     return respond({ error: "Super Admin access is required." }, 403);
   }
 

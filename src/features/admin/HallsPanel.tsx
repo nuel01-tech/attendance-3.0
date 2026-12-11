@@ -139,13 +139,20 @@ export function HallsPanel() {
   const useCurrentLocation = async () => {
     setLocationBusy(true);
     setError("");
+    setNotice("");
     try {
-      const position = await getCurrentLocation();
+      const position = await getCurrentLocation({
+        maxFreshAgeMs: 0,
+        refineTargetMeters: 15,
+        settleMs: 1_500,
+        timeoutMs: 12_000,
+      });
       setDraft((current) => ({
         ...current,
         latitude: position.latitude.toFixed(7),
         longitude: position.longitude.toFixed(7),
       }));
+      setNotice(`Captured GPS location (±${Math.round(position.accuracy)} m accuracy).`);
     } catch (locationError) {
       setError(locationError instanceof Error ? locationError.message : "Could not read the current location.");
     } finally {

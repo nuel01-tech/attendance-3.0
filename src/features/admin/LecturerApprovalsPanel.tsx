@@ -8,6 +8,7 @@ import {
 export function LecturerApprovalsPanel() {
   const [applications, setApplications] = useState<LecturerApplication[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -16,6 +17,17 @@ export function LecturerApprovalsPanel() {
     setError("");
     setApplications(await listLecturerApplications());
   }, []);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await load();
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : "Could not refresh lecturer applications.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -60,7 +72,9 @@ export function LecturerApprovalsPanel() {
           <h2 className="section-title">Lecturer applications</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">Review each request before lecturer permissions are granted.</p>
         </div>
-        <button className="button-secondary" type="button" onClick={() => void load()}>Refresh</button>
+        <button className="button-secondary" disabled={loading || refreshing} type="button" onClick={() => void refresh()}>
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
       </div>
       {error && <p className="notice-error mt-4" role="alert">{error}</p>}
       {notice && <p className="notice-success mt-4" role="status">{notice}</p>}

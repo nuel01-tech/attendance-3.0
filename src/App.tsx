@@ -1,11 +1,16 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
-import { supabase, supabaseConfigured } from "./lib/supabase";
-import { LecturerPortal } from "./features/lecturer/LecturerPortal";
-import { StudentPortal } from "./features/student/StudentPortal";
+import { studentSupabase, supabase, supabaseConfigured } from "./lib/supabase";
 
 type Portal = "student" | "lecturer" | "admin";
+
+const StudentPortal = lazy(() =>
+  import("./features/student/StudentPortal").then((module) => ({ default: module.StudentPortal })),
+);
+const LecturerPortal = lazy(() =>
+  import("./features/lecturer/LecturerPortal").then((module) => ({ default: module.LecturerPortal })),
+);
 const SuperAdminPortal = lazy(() =>
   import("./features/admin/SuperAdminPortal").then((module) => ({ default: module.SuperAdminPortal })),
 );
@@ -19,10 +24,6 @@ function portalFromPath(pathname: string): Portal | null {
 
 function defaultPortalForRole(role: unknown): Portal {
   return role === "super_admin" ? "admin" : role === "lecturer" ? "lecturer" : "student";
-}
-
-function pathForPortal(portal: Portal): string {
-  return portal === "admin" ? "/admin" : portal === "lecturer" ? "/lecturer" : "/scan";
 }
 
 function navigateToPath(path: string): void {
@@ -97,7 +98,7 @@ function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) 
         <img src="/icon.svg" alt="" className="mb-6 h-16 w-16 rounded-2xl" />
         <p className="eyebrow">Camp OOU · Student attendance</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Install Camp OOU first.</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-600">Camp OOU is designed to run from your phone's home screen. Install it before registering your matric number.</p>
+        <p className="mt-3 text-sm leading-6 text-slate-600">Camp OOU is designed to run from your phone's home screen. Install it before registering your matric number. If you already installed Camp OOU, launch it from your home screen and use the in-app QR scanner.</p>
         <div className="mt-6 rounded-2xl bg-canvas p-4 text-sm leading-6 text-slate-700">
           {state.isIOS ? <>
             <p className="font-bold text-ink">On iPhone or iPad</p>
@@ -227,7 +228,23 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
 
 function LecturerPendingScreen({ session }: { session: Session }) {
   const [status, setStatus] = useState<"loading" | "PENDING" | "APPROVED" | "REJECTED" | "MISSING" | "ERROR">("loading");
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const autoRefreshed = useRef(false);
+
+  const refreshAccess = useCallback(async () => {
+    if (!supabase) return;
+    setRefreshing(true);
+    setError("");
+    try {
+      const { error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError) throw refreshError;
+    } catch (refreshErr) {
+      setError(refreshErr instanceof Error ? refreshErr.message : "Could not refresh your access token.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -246,10 +263,14 @@ function LecturerPendingScreen({ session }: { session: Session }) {
           setStatus("MISSING");
         } else {
           setStatus(data.status);
+          if (data.status === "APPROVED" && !autoRefreshed.current) {
+            autoRefreshed.current = true;
+            void refreshAccess();
+          }
         }
       });
     return () => { active = false; };
-  }, [session.user.id]);
+  }, [refreshAccess, session.user.id]);
 
   const signOut = async () => {
     if (!supabase) return;
@@ -269,7 +290,7 @@ function LecturerPendingScreen({ session }: { session: Session }) {
       ) : status === "PENDING" ? (
         <p className="mt-3 text-sm leading-6 text-slate-600">Your application is waiting for Super Admin review. Lecturer tools will unlock after approval.</p>
       ) : status === "APPROVED" ? (
-        <p className="mt-3 text-sm leading-6 text-slate-600">Your approval is recorded. Sign out and sign in again so your secure access token can refresh.</p>
+        <p className="mt-3 text-sm leading-6 text-slate-600">Your approval is recorded. Refresh your access token or sign out and back in if tools do not unlock immediately.</p>
       ) : status === "REJECTED" ? (
         <p className="mt-3 text-sm leading-6 text-slate-600">Your request was not approved. Please contact the Camp OOU administrator if you believe this is a mistake.</p>
       ) : status === "MISSING" ? (
@@ -278,7 +299,14 @@ function LecturerPendingScreen({ session }: { session: Session }) {
         <p className="notice-error mt-4" role="alert">{error || "Could not verify your application."}</p>
       )}
       {error && status !== "ERROR" && <p className="notice-error mt-4" role="alert">{error}</p>}
-      <button className="button-secondary mt-6 w-full" type="button" onClick={() => void signOut()}>Sign out</button>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {status === "APPROVED" && (
+          <button className="button-primary flex-1" disabled={refreshing} type="button" onClick={() => void refreshAccess()}>
+            {refreshing ? "Refreshing access…" : "Unlock lecturer tools"}
+          </button>
+        )}
+        <button className="button-secondary flex-1" type="button" onClick={() => void signOut()}>Sign out</button>
+      </div>
     </section>
   );
 }
@@ -306,12 +334,6 @@ function AuthenticatedShell({ session }: { session: Session }) {
     return () => window.removeEventListener("popstate", syncPortalFromPath);
   }, [role]);
 
-  const navigateToPortal = (nextPortal: Portal) => {
-    setPortal(nextPortal);
-    const query = nextPortal === "student" ? window.location.search : "";
-    window.history.pushState({}, "", `${pathForPortal(nextPortal)}${query}`);
-  };
-
   const signOut = async () => {
     if (!supabase) {
       return;
@@ -336,8 +358,6 @@ function AuthenticatedShell({ session }: { session: Session }) {
       </header>
       {signOutError && <p className="notice-error mb-4" role="alert">{signOutError}</p>}
 
-
-
       {portal === "admin" ? canUseAdminPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading Super Admin tools…</div>}>
           <SuperAdminPortal user={user} />
@@ -347,13 +367,17 @@ function AuthenticatedShell({ session }: { session: Session }) {
           <p className="notice-error">Super Admin access is required for this route.</p>
         </section>
       ) : portal === "lecturer" ? canUseLecturerPortal ? (
-        <LecturerPortal user={user} lecturerIdentifier={lecturerIdentifier} />
+        <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading lecturer workspace…</div>}>
+          <LecturerPortal user={user} lecturerIdentifier={lecturerIdentifier} />
+        </Suspense>
       ) : (
         <section className="panel-card">
           <p className="notice-error">Lecturer access is required for this route.</p>
         </section>
       ) : canUseStudentPortal ? (
-        <StudentPortal user={user} />
+        <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading student portal…</div>}>
+          <StudentPortal user={user} />
+        </Suspense>
       ) : (
         <section className="panel-card">
           <p className="notice-error">Student access is required for this route.</p>
@@ -368,6 +392,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [pathname, setPathname] = useState(window.location.pathname);
 
   useEffect(() => {
@@ -381,30 +406,100 @@ export default function App() {
   const isStudentRoute = pathname === "/scan";
   const isStaffRoute = isLecturerRoute || isAdminRoute;
 
+  const retryAuth = useCallback(() => {
+    setAuthError("");
+    setAuthAttempt((count) => count + 1);
+  }, []);
+
   useEffect(() => {
-    if (!supabase || (!installState.installed && isStudentRoute)) { setAuthLoading(false); return; }
+    // Student and staff identities must never share one persisted Supabase session.
+    const authClient = isStudentRoute ? studentSupabase : supabase;
+    if (!authClient || (isStudentRoute && !installState.installed)) {
+      setAuthLoading(false);
+      setSession(null);
+      return;
+    }
+
     let active = true;
+    let reauthAttempted = false;
+    let recoveringSession = false;
     setAuthLoading(true);
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) { setSession(nextSession); setAuthError(""); setAuthLoading(false); }
+    setAuthError("");
+
+    const ensureAnonymousStudentSession = async () => {
+      if (recoveringSession) return;
+      recoveringSession = true;
+      try {
+        // Clear any corrupted/expired local token first so signInAnonymously never gets wedged.
+        await authClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+        const { data: anonData, error: anonError } = await authClient.auth.signInAnonymously();
+        if (anonError) throw anonError;
+        if (active) {
+          setSession(anonData.session);
+        }
+      } finally {
+        recoveringSession = false;
+      }
+    };
+
+    const { data: listener } = authClient.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
+      if (recoveringSession) return;
+      if (!nextSession && isStudentRoute && event === "SIGNED_OUT" && !reauthAttempted) {
+        // Automatically recover if Supabase pushes the student out due to an expired/invalid refresh token.
+        reauthAttempted = true;
+        setAuthLoading(true);
+        void ensureAnonymousStudentSession()
+          .catch((error: unknown) => {
+            if (active) {
+              setSession(null);
+              setAuthError(error instanceof Error ? error.message : "Could not restore your student session.");
+            }
+          })
+          .finally(() => {
+            if (active) setAuthLoading(false);
+          });
+        return;
+      }
+      setSession(nextSession);
+      setAuthError("");
+      setAuthLoading(false);
     });
+
     void (async () => {
       try {
-        const { data, error } = await supabase.auth.getSession();
-        if (error) throw error;
+        const { data, error } = await authClient.auth.getSession();
+        if (error) {
+          if (isStudentRoute) {
+            await ensureAnonymousStudentSession();
+            return;
+          }
+          throw error;
+        }
         if (!active) return;
-        if (data.session) setSession(data.session);
-        else if (isStudentRoute) {
-          const { data: anonData, error: anonError } = await supabase.auth.signInAnonymously();
-          if (anonError) throw anonError;
-          if (active) setSession(anonData.session);
+
+        if (data.session) {
+          setSession(data.session);
+        } else if (isStudentRoute) {
+          await ensureAnonymousStudentSession();
+        } else {
+          setSession(null);
         }
       } catch (error) {
-        if (active) setAuthError(error instanceof Error ? error.message : "Could not start a secure student session.");
-      } finally { if (active) setAuthLoading(false); }
+        if (active) {
+          setSession(null);
+          setAuthError(error instanceof Error ? error.message : "Could not start a secure app session.");
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
     })();
-    return () => { active = false; listener.subscription.unsubscribe(); };
-  }, [installState.installed, isStaffRoute, isStudentRoute]);
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [authAttempt, installState.installed, isStaffRoute, isStudentRoute]);
 
   return (
     <>
@@ -417,13 +512,13 @@ export default function App() {
         <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
-            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Enable Anonymous Sign-Ins under Supabase Authentication settings, then reload Camp OOU.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
+            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Check your internet connection and verify Anonymous Sign-Ins are enabled under Supabase Authentication settings.</p><div className="mt-4 flex flex-wrap gap-2"><button className="button-primary" type="button" onClick={retryAuth}>Retry sign in</button><button className="button-secondary" type="button" onClick={() => navigateToPath("/")}>Back to home</button></div></section> :
             session?.user.is_anonymous && isStaffRoute ? <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} /> :
             session?.user.is_anonymous && pathname === "/" ? <PublicLanding /> :
             session && !session.user.is_anonymous && !["lecturer", "super_admin"].includes(String(session.user.app_metadata.role ?? "")) ? <LecturerPendingScreen session={session} /> :
             session ? <AuthenticatedShell session={session} /> :
             pathname === "/" ? <PublicLanding /> :
-            isStudentRoute ? <section className="panel-card"><p className="eyebrow">Student access</p><h1 className="section-title">Starting student sign in…</h1><p className="mt-2 text-sm text-slate-600">Preparing a secure student session. If this takes too long, return home and try again.</p><button className="button-secondary mt-4" onClick={() => navigateToPath("/")}>Back to home</button></section> :
+            isStudentRoute ? <section className="panel-card"><p className="eyebrow">Student access</p><h1 className="section-title">Student sign-in needs attention</h1><p className="mt-2 text-sm text-slate-600">Your student session was closed. Tap retry to start a new session on this device.</p><div className="mt-4 flex flex-wrap gap-2"><button className="button-primary" type="button" onClick={retryAuth}>Retry sign in</button><button className="button-secondary" type="button" onClick={() => navigateToPath("/")}>Back to home</button></div></section> :
             <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} />}
           <footer className="mt-8 text-center text-xs text-slate-500">Attendance checks require location permission and an active internet connection.</footer>
         </main>

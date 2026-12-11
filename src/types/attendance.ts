@@ -137,6 +137,14 @@ export interface ClaimStudentDeviceArgs {
   p_user_agent?: string | null;
 }
 
+export interface RequestDeviceRecoveryArgs {
+  p_matric_number: string;
+  p_requested_device_id: string;
+  p_reason: string;
+}
+
+export type RequestDeviceRecoveryStatus = "SUBMITTED" | "ALREADY_PENDING";
+
 export interface CreateDeviceChangeRequestArgs {
   matric_number: string;
   requested_device_id: string;

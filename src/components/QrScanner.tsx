@@ -1,6 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Html5QrcodeScanner } from "html5-qrcode";
 
+let scannerModulePromise: Promise<typeof import("html5-qrcode")> | null = null;
+
+export function prefetchQrScanner(): void {
+  if (!scannerModulePromise) {
+    scannerModulePromise = import("html5-qrcode");
+  }
+}
+
 interface QrScannerProps {
   onScan: (value: string) => void;
 }
@@ -32,19 +40,23 @@ export function QrScanner({ onScan }: QrScannerProps) {
       }
     };
 
-    void import("html5-qrcode")
-      .then(({ Html5QrcodeScanner: Scanner }) => {
+    const loadScanner = scannerModulePromise ?? (scannerModulePromise = import("html5-qrcode"));
+    void loadScanner
+      .then(({ Html5QrcodeScanner: Scanner, Html5QrcodeSupportedFormats }) => {
         if (disposed) {
           return;
         }
         scanner = new Scanner(
           elementId,
           {
-            fps: 10,
+            fps: 15,
             qrbox: { width: 240, height: 240 },
             aspectRatio: 1,
             rememberLastUsedCamera: true,
             supportedScanTypes: [],
+            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+            useBarCodeDetectorIfSupported: true,
+            showTorchButtonIfSupported: true,
           },
           false,
         );
@@ -54,6 +66,7 @@ export function QrScanner({ onScan }: QrScannerProps) {
         }, () => undefined);
       })
       .catch((error: unknown) => {
+        scannerModulePromise = null;
         if (!disposed) {
           setLoadError(error instanceof Error ? error.message : "Could not load the QR scanner.");
         }

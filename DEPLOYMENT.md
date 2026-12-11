@@ -43,6 +43,7 @@ npx --yes supabase@latest link --project-ref YOUR_PROJECT_REF
 npx --yes supabase@latest db push --dry-run
 npx --yes supabase@latest db push
 npx --yes supabase@latest functions deploy admin-health
+npx --yes supabase@latest functions deploy manage-lecturer-application
 ```
 
 Replace `YOUR_PROJECT_REF` with the project reference shown in the Supabase Dashboard URL. `link` may prompt for the database password. Review the dry-run migration list before applying it. `admin-health` has JWT verification enabled in `supabase/config.toml`; do not deploy it with JWT verification disabled.

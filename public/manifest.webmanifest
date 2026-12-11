@@ -1,7 +1,7 @@
 {
   "id": "/",
   "name": "Lecture Attendance",
-  "short_name": "Attendance",
+  "short_name": "CampOOU",
   "description": "University lecture attendance and session management.",
   "start_url": "/",
   "scope": "/",

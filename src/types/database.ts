@@ -150,6 +150,14 @@ export interface Database {
         Args: { p_matric_number: string; p_device_id: string; p_user_agent?: string | null };
         Returns: "BOUND" | "CHANGE_REQUIRED";
       };
+      request_student_device_recovery: {
+        Args: { p_matric_number: string; p_requested_device_id: string; p_reason: string };
+        Returns: "SUBMITTED" | "ALREADY_PENDING";
+      };
+      admin_unbind_student_device: {
+        Args: { p_matric_number: string };
+        Returns: void;
+      };
       current_lecturer_identifier: {
         Args: Record<string, never>;
         Returns: string | null;

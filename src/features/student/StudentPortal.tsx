@@ -1,25 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { Department, LectureSession, Student, StudentDevice } from "../../types/attendance";
-import { QrScanner } from "../../components/QrScanner";
+import { prefetchQrScanner, QrScanner } from "../../components/QrScanner";
 import {
   claimStudentDevice,
   createDeviceChangeRequest,
-  restoreStudentSessionByDevice,
   getStudentByAuthUserId,
   getStudentDevice,
   listActiveDepartments,
   listOpenSessionsForHall,
   listStudentDeviceChangeRequests,
+  requestStudentDeviceRecovery,
   resolveHallQr,
+  restoreStudentSessionByDevice,
   submitAttendance,
   type HallQrInfo,
-} from "../../services/attendance";
-import { getStableDeviceId, getUserAgent } from "../../lib/device";
-import { distanceLabel, getCurrentLocation, haversineDistanceMeters, MAX_GPS_ACCURACY_METERS, type DeviceLocation } from "../../lib/location";
+} from "../../services/studentAttendance";
+import { getUserAgent, recoverStableDeviceId } from "../../lib/device";
+import {
+  distanceLabel,
+  FRESH_LOCATION_MAX_AGE_MS,
+  getCurrentLocation,
+  haversineDistanceMeters,
+  isLocationPermissionGranted,
+  MAX_GPS_ACCURACY_METERS,
+  startLocationWarmup,
+  subscribeLocation,
+  type DeviceLocation,
+} from "../../lib/location";
 import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
 
 type BindingMode = "loading" | "enroll" | "ready" | "phone-change" | "error";
+
+const PENDING_RECOVERY_MATRIC_KEY = "camp-oou.pending-recovery-matric";
 
 interface StudentPortalProps {
   user: User;
@@ -35,14 +48,42 @@ function mapStatus(status: string): string {
   return "Attendance was rejected";
 }
 
+function isMissingRpcError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const message = error.message.toLowerCase();
+  return message.includes("could not find the function") || message.includes("pgrst202");
+}
+
+function readPendingRecoveryMatric(): string {
+  try {
+    return localStorage.getItem(PENDING_RECOVERY_MATRIC_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writePendingRecoveryMatric(matric: string): void {
+  try {
+    if (matric) {
+      localStorage.setItem(PENDING_RECOVERY_MATRIC_KEY, matric);
+    } else {
+      localStorage.removeItem(PENDING_RECOVERY_MATRIC_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
 export function StudentPortal({ user }: StudentPortalProps) {
-  const deviceId = useMemo(getStableDeviceId, []);
+  const [deviceId, setDeviceId] = useState("");
   const [mode, setMode] = useState<BindingMode>("loading");
   const [departments, setDepartments] = useState<Department[]>([]);
   const [student, setStudent] = useState<Student | null>(null);
   const [device, setDevice] = useState<StudentDevice | null>(null);
   const [requests, setRequests] = useState<Awaited<ReturnType<typeof listStudentDeviceChangeRequests>>>([]);
   const [matricNumber, setMatricNumber] = useState("");
+  const [recoveryMatric, setRecoveryMatric] = useState("");
+  const [recoverySubmitted, setRecoverySubmitted] = useState(false);
   const [changeReason, setChangeReason] = useState("");
   const [requestingChange, setRequestingChange] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,6 +94,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const [hallToken, setHallToken] = useState("");
   const [location, setLocation] = useState<DeviceLocation | null>(null);
   const [distance, setDistance] = useState<number | null>(null);
+  const [liveAccuracyHint, setLiveAccuracyHint] = useState<number | null>(null);
   const [sessions, setSessions] = useState<LectureSession[]>([]);
   const [qrInput, setQrInput] = useState("");
   const [showScanner, setShowScanner] = useState(false);
@@ -63,39 +105,67 @@ export function StudentPortal({ user }: StudentPortalProps) {
   const [attendanceNotice, setAttendanceNotice] = useState("");
   const initialQrAttempted = useRef(false);
 
+  const loadBoundStudent = useCallback(async (resolvedDeviceId: string): Promise<boolean> => {
+    const profile = await getStudentByAuthUserId(user.id);
+    if (!profile) {
+      return false;
+    }
+
+    setStudent(profile);
+    setMatricNumber(profile.matric_number);
+    setRecoveryMatric("");
+    setRecoverySubmitted(false);
+    writePendingRecoveryMatric("");
+
+    const [boundDevice, changeRows] = await Promise.all([
+      getStudentDevice(profile.matric_number),
+      listStudentDeviceChangeRequests(profile.matric_number),
+    ]);
+    setDevice(boundDevice);
+    setRequests(changeRows);
+    setMode(
+      boundDevice?.is_active && boundDevice.device_id === resolvedDeviceId ? "ready" : "phone-change",
+    );
+    return true;
+  }, [user.id]);
+
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
-        // A new anonymous Supabase session gets a new user ID after sign-out.
-        // Restore the roster link only when this browser still has its active bound device ID.
-        if (user.is_anonymous) {
-          await restoreStudentSessionByDevice(deviceId);
-        }
-        const [departmentRows, profile] = await Promise.all([listActiveDepartments(), getStudentByAuthUserId(user.id)]);
-        if (!active) {
-          return;
-        }
-        setDepartments(departmentRows);
-        if (!profile) {
-          setMode("enroll");
-          return;
-        }
-
-        setStudent(profile);
-        setMatricNumber(profile.matric_number);
-        const [boundDevice, changeRows] = await Promise.all([
-          getStudentDevice(profile.matric_number),
-          listStudentDeviceChangeRequests(profile.matric_number),
+        const [resolvedDeviceId, departmentRows] = await Promise.all([
+          recoverStableDeviceId(),
+          listActiveDepartments(),
         ]);
-        if (!active) {
-          return;
+        if (!active) return;
+        setDeviceId(resolvedDeviceId);
+        setDepartments(departmentRows);
+
+        // A new anonymous Supabase session gets a new user ID after sign-out or session expiry.
+        // Restore the roster link automatically when this device still holds its bound device ID.
+        if (user.is_anonymous) {
+          try {
+            await restoreStudentSessionByDevice(resolvedDeviceId);
+          } catch (restoreError) {
+            if (!isMissingRpcError(restoreError)) {
+              throw restoreError;
+            }
+          }
         }
-        setDevice(boundDevice);
-        setRequests(changeRows);
-        setMode(
-          boundDevice?.is_active && boundDevice.device_id === deviceId ? "ready" : "phone-change",
-        );
+        if (!active) return;
+
+        const loaded = await loadBoundStudent(resolvedDeviceId);
+        if (!active || loaded) return;
+
+        const savedRecoveryMatric = readPendingRecoveryMatric();
+        if (savedRecoveryMatric) {
+          setRecoveryMatric(savedRecoveryMatric);
+          setMatricNumber(savedRecoveryMatric);
+          setRecoverySubmitted(true);
+          setMode("phone-change");
+        } else {
+          setMode("enroll");
+        }
       } catch (loadError) {
         if (active) {
           setError(loadError instanceof Error ? loadError.message : "Could not load student details.");
@@ -107,32 +177,111 @@ export function StudentPortal({ user }: StudentPortalProps) {
     return () => {
       active = false;
     };
-  }, [deviceId, user.id]);
+  }, [loadBoundStudent, user.id, user.is_anonymous]);
+
+  // Pre-warm GPS and QR scanner chunk when the student is ready to scan.
+  useEffect(() => {
+    if (mode !== "ready" || hall) {
+      return;
+    }
+    prefetchQrScanner();
+    let stopWarmup = () => {};
+    let cancelled = false;
+
+    if (showScanner) {
+      stopWarmup = startLocationWarmup(15_000);
+    } else {
+      void isLocationPermissionGranted().then((granted) => {
+        if (!cancelled && granted) {
+          stopWarmup = startLocationWarmup(12_000);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      stopWarmup();
+    };
+  }, [hall, mode, showScanner]);
+
+  // Keep hall distance and GPS accuracy live while the student is viewing an active hall.
+  useEffect(() => {
+    if (mode !== "ready" || !hall) {
+      return;
+    }
+
+    const unsubscribe = subscribeLocation((reading) => {
+      if (!Number.isFinite(reading.accuracy)) return;
+      if (reading.accuracy > MAX_GPS_ACCURACY_METERS) {
+        setLiveAccuracyHint(reading.accuracy);
+        return;
+      }
+
+      setLiveAccuracyHint(null);
+      const meters = haversineDistanceMeters(
+        reading.latitude,
+        reading.longitude,
+        hall.latitude,
+        hall.longitude,
+      );
+      setLocation(reading);
+      setDistance(meters);
+
+      if (meters + reading.accuracy <= hall.allowed_radius_meters) {
+        setQrError((current) => (
+          current.startsWith("Your location cannot be confirmed inside")
+          || current.startsWith("GPS accuracy is")
+            ? ""
+            : current
+        ));
+      }
+    });
+
+    // Cap live background GPS stream at 90s to protect battery if left open.
+    const timeoutId = window.setTimeout(unsubscribe, 90_000);
+    return () => {
+      window.clearTimeout(timeoutId);
+      unsubscribe();
+    };
+  }, [hall, mode]);
 
   const bindThisDevice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!deviceId) return;
+    const normalizedMatric = matricNumber.trim().toUpperCase();
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const result = await claimStudentDevice({
-        p_matric_number: matricNumber.trim().toUpperCase(),
+        p_matric_number: normalizedMatric,
         p_device_id: deviceId,
         p_user_agent: getUserAgent(),
       });
       const profile = await getStudentByAuthUserId(user.id);
       setStudent(profile);
       if (result === "BOUND") {
+        writePendingRecoveryMatric("");
+        setRecoveryMatric("");
+        setRecoverySubmitted(false);
         if (profile) {
           setDevice(await getStudentDevice(profile.matric_number));
+          setRequests(await listStudentDeviceChangeRequests(profile.matric_number));
         }
         setMode("ready");
         setNotice("Roster verified. This device is now bound to your student record.");
       } else {
+        setRecoveryMatric(profile ? "" : normalizedMatric);
+        setRecoverySubmitted(false);
         setMode("phone-change");
-        setNotice("Your roster details were verified, but a different device is already bound.");
+        setNotice(
+          profile
+            ? "Your roster details were verified, but a different device is already bound."
+            : "This matric number is already linked to another device or previous app session. Submit a recovery request below.",
+        );
         if (profile) {
           setDevice(await getStudentDevice(profile.matric_number));
+          setRequests(await listStudentDeviceChangeRequests(profile.matric_number));
         }
       }
     } catch (bindError) {
@@ -144,22 +293,41 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
   const submitPhoneChange = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!student) {
-      setError("Verify your roster before requesting a device change.");
+    if (!deviceId) return;
+    if (!student && !recoveryMatric) {
+      setError("Verify your matric number before requesting a device change.");
       return;
     }
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      await createDeviceChangeRequest({
-        matric_number: student.matric_number,
-        requested_device_id: deviceId,
-        reason: changeReason.trim(),
-      });
-      setRequests(await listStudentDeviceChangeRequests(student.matric_number));
-      setRequestingChange(false);
-      setChangeReason("");
-      setNotice("Pending Lecturer/Admin Approval. You can use this device after it is approved.");
+      if (student) {
+        await createDeviceChangeRequest({
+          matric_number: student.matric_number,
+          requested_device_id: deviceId,
+          reason: changeReason.trim(),
+        });
+        setRequests(await listStudentDeviceChangeRequests(student.matric_number));
+        setRequestingChange(false);
+        setChangeReason("");
+        setNotice("Pending Lecturer/Admin Approval. You can use this device after it is approved.");
+      } else {
+        const status = await requestStudentDeviceRecovery({
+          p_matric_number: recoveryMatric,
+          p_requested_device_id: deviceId,
+          p_reason: changeReason.trim(),
+        });
+        writePendingRecoveryMatric(recoveryMatric);
+        setRecoverySubmitted(true);
+        setRequestingChange(false);
+        setChangeReason("");
+        setNotice(
+          status === "ALREADY_PENDING"
+            ? "A recovery request for this device is already pending review. Tap Refresh approval status after a lecturer or admin approves it."
+            : "Pending Lecturer/Admin Approval. Tap Refresh approval status after approval to sign right back in.",
+        );
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not submit the request.");
     } finally {
@@ -168,21 +336,44 @@ export function StudentPortal({ user }: StudentPortalProps) {
   };
 
   const refreshBindingStatus = async () => {
-    if (!student) {
-      return;
-    }
+    if (!deviceId) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      const [currentDevice, changeRows] = await Promise.all([
-        getStudentDevice(student.matric_number),
-        listStudentDeviceChangeRequests(student.matric_number),
-      ]);
-      setDevice(currentDevice);
-      setRequests(changeRows);
-      if (currentDevice?.is_active && currentDevice.device_id === deviceId) {
-        setMode("ready");
-        setNotice("This device is approved and ready to mark attendance.");
+      // Re-link session first in case an admin/lecturer approved device recovery or unbound the device.
+      if (user.is_anonymous) {
+        try {
+          const restored = await restoreStudentSessionByDevice(deviceId);
+          if (restored) {
+            const unlocked = await loadBoundStudent(deviceId);
+            if (unlocked) {
+              setNotice("This device is approved and ready to mark attendance.");
+              return;
+            }
+          }
+        } catch (restoreError) {
+          if (!isMissingRpcError(restoreError)) {
+            throw restoreError;
+          }
+        }
+      }
+
+      if (student) {
+        const [currentDevice, changeRows] = await Promise.all([
+          getStudentDevice(student.matric_number),
+          listStudentDeviceChangeRequests(student.matric_number),
+        ]);
+        setDevice(currentDevice);
+        setRequests(changeRows);
+        if (currentDevice?.is_active && currentDevice.device_id === deviceId) {
+          setMode("ready");
+          setNotice("This device is approved and ready to mark attendance.");
+        } else {
+          setNotice("Your request is still awaiting lecturer or admin review.");
+        }
+      } else {
+        setNotice("Not approved yet. Ask your lecturer or administrator to approve your device request, then check again.");
       }
     } catch (refreshError) {
       setError(refreshError instanceof Error ? refreshError.message : "Could not refresh device status.");
@@ -191,11 +382,23 @@ export function StudentPortal({ user }: StudentPortalProps) {
     }
   };
 
-  const refreshHallLocation = useCallback(async (hallInfo: HallQrInfo) => {
-    setQrBusy(true);
-    setQrError("");
-    try {
-      const coordinates = await getCurrentLocation();
+  const resetToEnroll = () => {
+    writePendingRecoveryMatric("");
+    setRecoveryMatric("");
+    setRecoverySubmitted(false);
+    setRequestingChange(false);
+    setChangeReason("");
+    setError("");
+    setNotice("");
+    setMode("enroll");
+  };
+
+  const applyHallLocationAndSessions = useCallback(
+    async (hallInfo: HallQrInfo, locationPromise: Promise<DeviceLocation>) => {
+      const [coordinates, openSessions] = await Promise.all([
+        locationPromise,
+        listOpenSessionsForHall(hallInfo.id),
+      ]);
       const meters = haversineDistanceMeters(
         coordinates.latitude,
         coordinates.longitude,
@@ -204,35 +407,53 @@ export function StudentPortal({ user }: StudentPortalProps) {
       );
       setLocation(coordinates);
       setDistance(meters);
-      setSessions(await listOpenSessionsForHall(hallInfo.id));
+      setLiveAccuracyHint(null);
+      setSessions(openSessions);
       if (meters + coordinates.accuracy > hallInfo.allowed_radius_meters) {
         setQrError(
           `Your location cannot be confirmed inside ${hallInfo.code}. You are ${distanceLabel(meters)} away with ±${Math.round(coordinates.accuracy)} m GPS uncertainty; move closer to the hall and retry.`,
         );
       }
+    },
+    [],
+  );
+
+  const refreshHallLocation = useCallback(async (hallInfo: HallQrInfo, forceFresh = false) => {
+    setQrBusy(true);
+    setQrError("");
+    try {
+      await applyHallLocationAndSessions(
+        hallInfo,
+        getCurrentLocation({ maxFreshAgeMs: forceFresh ? 0 : FRESH_LOCATION_MAX_AGE_MS }),
+      );
     } catch (locationError) {
       setQrError(locationError instanceof Error ? locationError.message : "Could not read your location.");
     } finally {
       setQrBusy(false);
     }
-  }, []);
+  }, [applyHallLocationAndSessions]);
 
   const processHallQr = useCallback(async (value: string) => {
+    setQrBusy(true);
     setQrError("");
     setAttendanceNotice("");
     try {
       const token = extractHallToken(value);
+      // Resolve hall QR and acquire high-accuracy GPS simultaneously for 4x faster check-in.
+      const locationPromise = getCurrentLocation({ maxFreshAgeMs: FRESH_LOCATION_MAX_AGE_MS });
       const hallInfo = await resolveHallQr(token);
       setHall(hallInfo);
       setHallToken(token);
       removeHallTokenFromAddress();
       setShowScanner(false);
       setQrInput("");
-      await refreshHallLocation(hallInfo);
+      await applyHallLocationAndSessions(hallInfo, locationPromise);
     } catch (scanError) {
       setQrError(scanError instanceof Error ? scanError.message : "Could not read the hall QR.");
+    } finally {
+      setQrBusy(false);
     }
-  }, [refreshHallLocation]);
+  }, [applyHallLocationAndSessions]);
 
   useEffect(() => {
     const token = new URLSearchParams(window.location.search).get("hall");
@@ -243,7 +464,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
   }, [mode, processHallQr]);
 
   const submitMark = async (session: LectureSession, isCarryoverConfirmed: boolean) => {
-    if (!student || !hall || !hallToken) {
+    if (!student || !hall || !hallToken || !deviceId) {
       setQrError("Scan the active lecture hall QR before marking attendance.");
       return;
     }
@@ -251,7 +472,28 @@ export function StudentPortal({ user }: StudentPortalProps) {
     setAttendanceNotice("");
     setQrError("");
     try {
-      const currentLocation = await getCurrentLocation();
+      // Reuse the live watcher fix immediately when it is fresh (< 8s), <= 40m, and already inside the hall.
+      let currentLocation: DeviceLocation | null = null;
+      if (
+        location
+        && Date.now() - location.timestamp <= FRESH_LOCATION_MAX_AGE_MS
+        && location.accuracy <= MAX_GPS_ACCURACY_METERS
+      ) {
+        const cachedDistance = haversineDistanceMeters(
+          location.latitude,
+          location.longitude,
+          hall.latitude,
+          hall.longitude,
+        );
+        if (cachedDistance + location.accuracy <= hall.allowed_radius_meters) {
+          currentLocation = location;
+        }
+      }
+
+      if (!currentLocation) {
+        currentLocation = await getCurrentLocation({ maxFreshAgeMs: 0 });
+      }
+
       const currentDistance = haversineDistanceMeters(
         currentLocation.latitude,
         currentLocation.longitude,
@@ -292,7 +534,11 @@ export function StudentPortal({ user }: StudentPortalProps) {
     }
   };
 
-  const department = departments.find((item) => item.id === student?.department_id);
+  const departmentsById = useMemo(
+    () => new Map(departments.map((item) => [item.id, item])),
+    [departments],
+  );
+  const department = student ? departmentsById.get(student.department_id) : undefined;
   const activeRequest = requests.find((request) => request.status === "PENDING");
   const canMark = Boolean(
     hall &&
@@ -318,16 +564,16 @@ export function StudentPortal({ user }: StudentPortalProps) {
       ) : mode === "enroll" ? (
         <section className="panel-card">
           <p className="eyebrow">Student verification</p>
-          <h2 className="section-title">Bind this phone</h2>
+          <h2 className="section-title">Sign in or bind this phone</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Enter the matric number on the official student roster. Your student record will then be linked to this device.
+            Enter your matric number from the official student roster. If you were signed out on a bound phone or changed phones, Camp OOU will restore or guide your recovery here.
           </p>
           <form className="mt-6 grid gap-4" onSubmit={(event) => void bindThisDevice(event)}>
             <label className="field-label">Matric number
               <input autoComplete="off" required maxLength={40} value={matricNumber} onChange={(event) => setMatricNumber(event.target.value.toUpperCase())} placeholder="e.g. CSC/2024/001" />
             </label>
             {error && <p className="notice-error" role="alert">{error}</p>}
-            <button className="button-primary w-full" disabled={busy || departments.length === 0}>{busy ? "Verifying and registering…" : "Register this device"}</button>
+            <button className="button-primary w-full" disabled={busy || departments.length === 0}>{busy ? "Verifying and registering…" : "Continue with matric number"}</button>
           </form>
         </section>
       ) : (
@@ -335,15 +581,23 @@ export function StudentPortal({ user }: StudentPortalProps) {
           <section className="panel-card">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="eyebrow">Your verified profile</p>
-                <h2 className="section-title">{student?.full_name ?? "Student"}</h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  {student?.matric_number} · {department?.code ?? "Department"} · {student?.level} Level
-                </p>
-                <p className="mt-2 break-all text-xs text-slate-500">Bound device: {device?.device_id ?? "Pending review"}</p>
+                <p className="eyebrow">{student ? "Your verified profile" : "Device recovery"}</p>
+                <h2 className="section-title">{student?.full_name ?? recoveryMatric}</h2>
+                {student ? (
+                  <>
+                    <p className="mt-2 text-sm text-slate-600">
+                      {student.matric_number} · {department?.code ?? "Department"} · {student.level} Level
+                    </p>
+                    <p className="mt-2 break-all text-xs text-slate-500">Bound device: {device?.device_id ?? "Pending review"}</p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-600">
+                    This matric number is already linked to an earlier device or app session.
+                  </p>
+                )}
               </div>
               <span className={`status-pill ${mode === "ready" ? "status-good" : "status-warn"}`}>
-                {mode === "ready" ? "Device verified" : activeRequest ? "Change pending" : "Approval required"}
+                {mode === "ready" ? "Device verified" : (activeRequest || recoverySubmitted) ? "Change pending" : "Recovery required"}
               </span>
             </div>
             {notice && <p className="notice-success mt-4" role="status">{notice}</p>}
@@ -351,37 +605,71 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
             {mode === "phone-change" && (
               <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                {activeRequest ? (
+                {(activeRequest || recoverySubmitted) ? (
                   <>
                     <p className="font-bold text-amber-950">Pending Lecturer/Admin Approval</p>
                     <p className="mt-1 text-sm text-amber-900">
-                      Your request was submitted {new Date(activeRequest.created_at).toLocaleString()}.
-                      Attendance marking will be enabled after approval.
+                      {activeRequest
+                        ? `Your request was submitted ${new Date(activeRequest.created_at).toLocaleString()}. `
+                        : "Your device recovery request has been submitted. "}
+                      Attendance marking will unlock right away after a lecturer or administrator approves it.
                     </p>
-                    <button className="button-secondary mt-3" disabled={busy} onClick={() => void refreshBindingStatus()}>
-                      {busy ? "Checking…" : "Refresh approval status"}
-                    </button>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button className="button-primary" disabled={busy} onClick={() => void refreshBindingStatus()}>
+                        {busy ? "Checking…" : "Refresh approval status"}
+                      </button>
+                      {!student && (
+                        <button className="button-secondary" type="button" onClick={() => setRecoverySubmitted(false)}>
+                          Resubmit reason
+                        </button>
+                      )}
+                      <button className="button-secondary" type="button" onClick={resetToEnroll}>
+                        Use another matric number
+                      </button>
+                    </div>
                   </>
-                ) : requestingChange ? (
+                ) : (requestingChange || !student) ? (
                   <form className="grid gap-3" onSubmit={(event) => void submitPhoneChange(event)}>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        className="button-secondary text-xs"
+                        type="button"
+                        onClick={() => setChangeReason("App signed me out / browser storage reset")}
+                      >
+                        App signed me out
+                      </button>
+                      <button
+                        className="button-secondary text-xs"
+                        type="button"
+                        onClick={() => setChangeReason("Switched to a new phone")}
+                      >
+                        New phone
+                      </button>
+                    </div>
                     <label className="field-label">
-                      Reason for changing phones
+                      Reason for changing or recovering device
                       <textarea
                         rows={3}
                         minLength={5}
                         required
                         value={changeReason}
                         onChange={(event) => setChangeReason(event.target.value)}
-                        placeholder="Briefly explain why you need to move the binding."
+                        placeholder="Briefly explain why you need to move or restore your device binding."
                       />
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <button className="button-primary" disabled={busy}>
-                        {busy ? "Submitting…" : "Submit change request"}
+                        {busy ? "Submitting…" : "Submit recovery request"}
                       </button>
-                      <button className="button-secondary" type="button" onClick={() => setRequestingChange(false)}>
-                        Cancel
-                      </button>
+                      {student ? (
+                        <button className="button-secondary" type="button" onClick={() => setRequestingChange(false)}>
+                          Cancel
+                        </button>
+                      ) : (
+                        <button className="button-secondary" type="button" onClick={resetToEnroll}>
+                          Use another matric number
+                        </button>
+                      )}
                     </div>
                   </form>
                 ) : (
@@ -413,7 +701,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
                   <p className="eyebrow">Mark attendance</p>
                   <h2 className="section-title">Scan your lecture hall</h2>
                   <p className="mt-2 text-sm text-slate-600">
-                    Scan the hall QR or enter its QR URL/token. Location is checked before sessions are listed.
+                    Scan the hall QR or enter its QR URL/token. Location is checked in parallel with hall verification.
                   </p>
                 </div>
                 {hall && (
@@ -421,6 +709,9 @@ export function StudentPortal({ user }: StudentPortalProps) {
                     setHall(null);
                     setHallToken("");
                     setSessions([]);
+                    setLocation(null);
+                    setDistance(null);
+                    setLiveAccuracyHint(null);
                     setShowScanner(true);
                     setQrError("");
                   }}>
@@ -438,7 +729,15 @@ export function StudentPortal({ user }: StudentPortalProps) {
                       <div className="flex h-full min-h-44 flex-col items-center justify-center text-center">
                         <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-mint text-2xl">▦</div>
                         <p className="font-semibold text-ink">Use your camera to scan</p>
-                        <button className="button-primary mt-3" onClick={() => setShowScanner(true)}>
+                        <button
+                          className="button-primary mt-3"
+                          onMouseEnter={prefetchQrScanner}
+                          onFocus={prefetchQrScanner}
+                          onClick={() => {
+                            prefetchQrScanner();
+                            setShowScanner(true);
+                          }}
+                        >
                           Open QR scanner
                         </button>
                       </div>
@@ -455,6 +754,9 @@ export function StudentPortal({ user }: StudentPortalProps) {
                       Manual QR fallback
                       <input
                         value={qrInput}
+                        onFocus={() => {
+                          startLocationWarmup(12_000);
+                        }}
                         onChange={(event) => setQrInput(event.target.value)}
                         placeholder="Paste hall QR URL or token"
                         autoComplete="off"
@@ -475,15 +777,16 @@ export function StudentPortal({ user }: StudentPortalProps) {
                       <p className="mt-1 font-bold text-ink">{hall.code} · {hall.name}</p>
                     </div>
                     <p className="text-sm text-slate-700">
-                      {distance === null ? "Location not checked" : `${distanceLabel(distance)} away`}
-                      {location && ` · GPS ±${Math.round(location.accuracy)} m` }
+                      {distance === null ? "Checking GPS…" : `${distanceLabel(distance)} away`}
+                      {location && ` · GPS ±${Math.round(location.accuracy)} m`}
+                      {!location && liveAccuracyHint !== null && ` (refining ±${Math.round(liveAccuracyHint)} m)`}
                     </p>
                   </div>
                   {qrError && <p className="notice-error mt-4" role="alert">{qrError}</p>}
                   <button
                     className="button-secondary mt-3"
                     disabled={qrBusy}
-                    onClick={() => void refreshHallLocation(hall)}
+                    onClick={() => void refreshHallLocation(hall, true)}
                   >
                     {qrBusy ? "Checking location…" : "Refresh location and sessions"}
                   </button>

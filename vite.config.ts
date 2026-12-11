@@ -25,7 +25,7 @@ export default defineConfig({
       includeAssets: ["icon.svg"],
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
-        globIgnores: ["**/xlsx.full.min-*.js"],
+        globIgnores: ["**/xlsx.full.min-*.js", "**/xlsx.mini.min-*.js"],
         navigateFallback: "/index.html",
       },
     }),

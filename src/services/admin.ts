@@ -241,11 +241,33 @@ export async function updateAdminStudent(
 }
 
 export async function unbindAdminStudentDevice(matricNumber: string): Promise<void> {
-  const { error } = await requireSupabase()
+  const client = requireSupabase();
+  const normalizedMatric = matricNumber.trim().toUpperCase();
+  const { error: rpcError } = await client.rpc("admin_unbind_student_device", {
+    p_matric_number: normalizedMatric,
+  });
+  if (!rpcError) {
+    return;
+  }
+
+  // Fall back to direct admin table updates if the latest migration has not been applied yet.
+  const isMissingFunction =
+    rpcError.code === "PGRST202" || rpcError.message.toLowerCase().includes("could not find the function");
+  if (!isMissingFunction) {
+    throw new Error(rpcError.message);
+  }
+
+  const { error: deviceError } = await client
     .from("student_devices")
     .delete()
-    .eq("matric_number", matricNumber);
-  throwOnError(error);
+    .eq("matric_number", normalizedMatric);
+  throwOnError(deviceError);
+
+  const { error: studentError } = await client
+    .from("students")
+    .update({ auth_user_id: null })
+    .eq("matric_number", normalizedMatric);
+  throwOnError(studentError);
 }
 
 export async function listAdminSavedSheets(
