@@ -27,9 +27,15 @@ import { extractHallToken, removeHallTokenFromAddress } from "../../lib/qr";
 interface LecturerPortalProps {
   user: User;
   lecturerIdentifier: string;
+  showDeviceRequests: boolean;
 }
 
-export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps) {
+function navigateToLecturerPath(path: string): void {
+  window.history.pushState({}, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }: LecturerPortalProps) {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [levels, setLevels] = useState<AcademicLevel[]>([]);
   const [hall, setHall] = useState<HallQrInfo | null>(null);
@@ -50,6 +56,8 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
   const [savingSessionId, setSavingSessionId] = useState("");
   const [exportingSheetId, setExportingSheetId] = useState("");
   const [reviewingRequestId, setReviewingRequestId] = useState("");
+  const [requestSearch, setRequestSearch] = useState("");
+  const [loadingRequests, setLoadingRequests] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const initialQrAttempted = useRef(false);
@@ -60,8 +68,8 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
     setSheets(await listSavedSheets(lecturerSessions.map((session) => session.id)));
   }, [lecturerIdentifier]);
 
-  const loadRequests = useCallback(async () => {
-    setRequests(await listPendingDeviceChanges());
+  const loadRequests = useCallback(async (search = "") => {
+    setRequests(await listPendingDeviceChanges(search));
   }, []);
 
   useEffect(() => {
@@ -92,6 +100,19 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
       setError(loadError instanceof Error ? loadError.message : "Could not load phone requests.");
     });
   }, [loadRequests, loadSessionsAndSheets]);
+
+  useEffect(() => {
+    if (!showDeviceRequests) return;
+    const timer = window.setTimeout(() => {
+      setLoadingRequests(true);
+      void loadRequests(requestSearch)
+        .catch((loadError: unknown) => {
+          setError(loadError instanceof Error ? loadError.message : "Could not search phone requests.");
+        })
+        .finally(() => setLoadingRequests(false));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [loadRequests, requestSearch, showDeviceRequests]);
 
   const processHallQr = useCallback(async (value: string) => {
     setQrBusy(true);
@@ -197,6 +218,97 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
     [sheets],
   );
 
+  if (showDeviceRequests) {
+    return (
+      <div className="space-y-5">
+        <section className="panel-card">
+          <button
+            className="button-secondary mb-4"
+            type="button"
+            onClick={() => navigateToLecturerPath("/lecturer")}
+          >
+            ← Lecturer dashboard
+          </button>
+          <p className="eyebrow">Department device support</p>
+          <h2 className="section-title">Phone change requests</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            {user.app_metadata.role === "super_admin"
+              ? "Search pending student phone-change requests across departments."
+              : "Requests shown here belong to students in your approved department. Search by student name or matric number."}
+          </p>
+          <label className="field-label mt-5">
+            Search requests
+            <input
+              type="search"
+              value={requestSearch}
+              onChange={(event) => setRequestSearch(event.target.value)}
+              placeholder="Student name or matric number"
+            />
+          </label>
+          <button
+            className="button-secondary mt-3"
+            type="button"
+            disabled={loadingRequests}
+            onClick={() => {
+              setLoadingRequests(true);
+              void loadRequests(requestSearch)
+                .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Could not refresh requests."))
+                .finally(() => setLoadingRequests(false));
+            }}
+          >
+            {loadingRequests ? "Searching…" : "Refresh"}
+          </button>
+        </section>
+        {error && <p className="notice-error" role="alert">{error}</p>}
+        {notice && <p className="notice-success" role="status">{notice}</p>}
+        {requests.length === 0 ? (
+          <p className="panel-card text-sm text-slate-600">
+            {loadingRequests ? "Loading requests…" : "No matching pending phone-change requests."}
+          </p>
+        ) : (
+          <section className="panel-card">
+            <p className="mb-4 text-sm font-semibold text-slate-600">
+              {requests.length} pending request{requests.length === 1 ? "" : "s"}
+            </p>
+            <div className="grid gap-3">
+              {requests.map((request) => (
+                <article key={request.id} className="rounded-2xl border border-slate-100 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="font-bold text-ink">{request.student_full_name ?? "Student"} · {request.matric_number}</p>
+                      <p className="mt-1 text-sm text-slate-600">
+                        {request.department_code} · {request.department_name}
+                      </p>
+                      <p className="mt-1 break-all text-sm text-slate-600">Requested device: {request.requested_device_id}</p>
+                      <p className="mt-2 text-sm text-slate-700">{request.reason}</p>
+                      <p className="mt-2 text-xs text-slate-500">{new Date(request.created_at).toLocaleString()}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        className="button-secondary"
+                        disabled={reviewingRequestId === request.id}
+                        onClick={() => void handleReview(request, false)}
+                      >
+                        Reject
+                      </button>
+                      <button
+                        className="button-primary"
+                        disabled={reviewingRequestId === request.id}
+                        onClick={() => void handleReview(request, true)}
+                      >
+                        {reviewingRequestId === request.id ? "Reviewing…" : "Approve"}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <section className="panel-card">
@@ -214,6 +326,21 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
 
       {error && <p className="notice-error" role="alert">{error}</p>}
       {notice && <p className="notice-success" role="status">{notice}</p>}
+
+      <section className="panel-card flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="eyebrow">Student support</p>
+          <h2 className="font-bold text-ink">Phone change requests</h2>
+          <p className="mt-1 text-sm text-slate-600">Review requests from students in your department on a separate page.</p>
+        </div>
+        <button
+          className="button-secondary"
+          type="button"
+          onClick={() => navigateToLecturerPath("/lecturer/device-requests")}
+        >
+          View requests ({requests.length})
+        </button>
+      </section>
 
       {(
         <section className="panel-card">
@@ -431,61 +558,6 @@ export function LecturerPortal({ user, lecturerIdentifier }: LecturerPortalProps
         </section>
       )}
 
-      {(
-        <section className="panel-card">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="eyebrow">Device support</p>
-              <h2 className="section-title">Phone Change Requests</h2>
-              <p className="mt-2 text-sm text-slate-600">
-                Approval replaces the existing binding for the student. Each request can be reviewed once.
-              </p>
-            </div>
-            <button
-              className="button-secondary"
-              onClick={() => void loadRequests().catch((loadError: unknown) => {
-                setError(loadError instanceof Error ? loadError.message : "Could not refresh requests.");
-              })}
-            >
-              Refresh
-            </button>
-          </div>
-          {requests.length === 0 ? (
-            <p className="mt-5 rounded-2xl bg-canvas p-4 text-sm text-slate-600">No pending device-change requests.</p>
-          ) : (
-            <div className="mt-5 grid gap-3">
-              {requests.map((request) => (
-                <article key={request.id} className="rounded-2xl border border-slate-100 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="font-bold text-ink">{request.matric_number}</p>
-                      <p className="mt-1 break-all text-sm text-slate-600">Requested device: {request.requested_device_id}</p>
-                      <p className="mt-2 text-sm text-slate-700">{request.reason}</p>
-                      <p className="mt-2 text-xs text-slate-500">{new Date(request.created_at).toLocaleString()}</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        className="button-secondary"
-                        disabled={reviewingRequestId === request.id}
-                        onClick={() => void handleReview(request, false)}
-                      >
-                        Reject
-                      </button>
-                      <button
-                        className="button-primary"
-                        disabled={reviewingRequestId === request.id}
-                        onClick={() => void handleReview(request, true)}
-                      >
-                        {reviewingRequestId === request.id ? "Reviewing…" : "Approve"}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
     </div>
   );
 }

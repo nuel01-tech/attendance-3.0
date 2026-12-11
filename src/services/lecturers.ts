@@ -7,19 +7,30 @@ export interface LecturerApplication {
   full_name: string;
   lecturer_identifier: string;
   email: string;
+  department_id: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED";
   created_at: string;
 }
 
-export async function listLecturerApplications(): Promise<LecturerApplication[]> {
+async function listApplicationsByStatus(
+  status: LecturerApplication["status"],
+): Promise<LecturerApplication[]> {
   const { data, error } = await requireSupabase()
     .from("lecturer_applications")
-    .select("id,user_id,full_name,lecturer_identifier,email,status,created_at")
-    .eq("status", "PENDING")
+    .select("id,user_id,full_name,lecturer_identifier,email,department_id,status,created_at")
+    .eq("status", status)
     .order("created_at", { ascending: true })
     .returns<LecturerApplication[]>();
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+export function listLecturerApplications(): Promise<LecturerApplication[]> {
+  return listApplicationsByStatus("PENDING");
+}
+
+export function listApprovedLecturers(): Promise<LecturerApplication[]> {
+  return listApplicationsByStatus("APPROVED");
 }
 
 async function readFunctionError(error: unknown): Promise<string> {
@@ -54,10 +65,11 @@ async function readFunctionError(error: unknown): Promise<string> {
   return error instanceof Error ? error.message : "The lecturer application could not be reviewed.";
 }
 
-export async function reviewLecturerApplication(
-  applicationId: string,
-  decision: "approve" | "reject",
-): Promise<void> {
+async function invokeLecturerManagement(body: {
+  applicationId: string;
+  decision: "approve" | "reject" | "assign_department";
+  departmentId?: string;
+}): Promise<void> {
   const client = requireSupabase();
   let { data: sessionData, error: sessionError } = await client.auth.getSession();
   if (sessionError) throw new Error(sessionError.message);
@@ -80,7 +92,7 @@ export async function reviewLecturerApplication(
   const { data, error } = await client.functions.invoke(
     "manage-lecturer-application",
     {
-      body: { applicationId, decision },
+      body,
       headers: { Authorization: `Bearer ${accessToken}` },
     },
   );
@@ -88,4 +100,19 @@ export async function reviewLecturerApplication(
     throw new Error(await readFunctionError(error));
   }
   if (!data?.ok) throw new Error(data?.error ?? "The lecturer application could not be reviewed.");
+}
+
+export function reviewLecturerApplication(
+  applicationId: string,
+  decision: "approve" | "reject",
+  departmentId?: string,
+): Promise<void> {
+  return invokeLecturerManagement({ applicationId, decision, ...(departmentId ? { departmentId } : {}) });
+}
+
+export function assignLecturerDepartment(
+  applicationId: string,
+  departmentId: string,
+): Promise<void> {
+  return invokeLecturerManagement({ applicationId, decision: "assign_department", departmentId });
 }

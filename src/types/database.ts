@@ -122,6 +122,7 @@ export interface Database {
           full_name: string;
           lecturer_identifier: string;
           email: string;
+          department_id: string | null;
           status: "PENDING" | "APPROVED" | "REJECTED";
           reviewed_by: string | null;
           reviewed_at: string | null;
@@ -133,6 +134,7 @@ export interface Database {
           full_name: string;
           lecturer_identifier: string;
           email: string;
+          department_id?: string | null;
           status?: "PENDING" | "APPROVED" | "REJECTED";
           reviewed_by?: string | null;
           reviewed_at?: string | null;
@@ -178,6 +180,14 @@ export interface Database {
       is_lecturer_or_admin: {
         Args: Record<string, never>;
         Returns: boolean;
+      };
+      list_department_device_change_requests: {
+        Args: { p_search?: string | null };
+        Returns: DeviceChangeRequest[];
+      };
+      list_public_departments: {
+        Args: Record<string, never>;
+        Returns: Pick<Department, "id" | "code" | "name">[];
       };
       is_super_admin: {
         Args: Record<string, never>;

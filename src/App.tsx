@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
+import type { Department } from "./types/attendance";
 import { getLecturerAuthEmail } from "./lib/lecturerAuth";
 import { studentSupabase, supabase, supabaseConfigured } from "./lib/supabase";
+import { listDepartmentsForRegistration } from "./services/attendance";
 
 type Portal = "student" | "lecturer" | "admin";
 
@@ -18,7 +20,7 @@ const SuperAdminPortal = lazy(() =>
 
 function portalFromPath(pathname: string): Portal | null {
   if (pathname === "/scan") return "student";
-  if (pathname === "/lecturer") return "lecturer";
+  if (pathname === "/lecturer" || pathname.startsWith("/lecturer/")) return "lecturer";
   if (pathname === "/admin") return "admin";
   return null;
 }
@@ -126,10 +128,25 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [lecturerIdentifier, setLecturerIdentifier] = useState("");
+  const [departments, setDepartments] = useState<Pick<Department, "id" | "code" | "name">[]>([]);
+  const [departmentId, setDepartmentId] = useState("");
   const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (mode !== "lecturer" || !registering) return;
+    let active = true;
+    void listDepartmentsForRegistration()
+      .then((rows) => {
+        if (active) setDepartments(rows);
+      })
+      .catch((departmentError: unknown) => {
+        if (active) setError(departmentError instanceof Error ? departmentError.message : "Could not load departments.");
+      });
+    return () => { active = false; };
+  }, [mode, registering]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -140,8 +157,8 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
     try {
       if (mode === "lecturer" && registering) {
         if (password.length < 8) throw new Error("Use a password with at least 8 characters.");
-        if (!fullName.trim() || !lecturerIdentifier.trim()) {
-          throw new Error("Enter your full name and staff identifier.");
+        if (!fullName.trim() || !lecturerIdentifier.trim() || !departmentId) {
+          throw new Error("Enter your full name, staff identifier, and department.");
         }
         const authEmail = await getLecturerAuthEmail(lecturerIdentifier);
         const { data, error: signUpError } = await supabase.auth.signUp({
@@ -152,6 +169,7 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
               account_type: "lecturer",
               full_name: fullName.trim(),
               lecturer_identifier: lecturerIdentifier.trim().toUpperCase(),
+              department_id: departmentId,
             },
           },
         });
@@ -202,10 +220,18 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
             <label className="field-label">Lecturer / staff ID
               <input autoComplete="username" required maxLength={40} value={lecturerIdentifier} onChange={(event) => setLecturerIdentifier(event.target.value.toUpperCase())} placeholder="Your lecturer ID" />
             </label>
+            {registering && <label className="field-label">Department
+              <select required value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
+                <option value="">Select your department</option>
+                {departments.map((department) => (
+                  <option value={department.id} key={department.id}>{department.code} · {department.name}</option>
+                ))}
+              </select>
+            </label>}
           </>
         )}
         {mode === "admin" && <label className="field-label">Email address
-          <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Administrator email" />
+          <input type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={email} onChange={(event) => setEmail(event.target.value.toLowerCase())} placeholder="Administrator email" />
         </label>}
         <label className="field-label">Password
           <input type="password" autoComplete={registering ? "new-password" : "current-password"} required minLength={registering ? 8 : 1} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={registering ? "At least 8 characters" : "Password"} />
@@ -373,7 +399,11 @@ function AuthenticatedShell({ session }: { session: Session }) {
         </section>
       ) : portal === "lecturer" ? canUseLecturerPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading lecturer workspace…</div>}>
-          <LecturerPortal user={user} lecturerIdentifier={lecturerIdentifier} />
+          <LecturerPortal
+            user={user}
+            lecturerIdentifier={lecturerIdentifier}
+            showDeviceRequests={window.location.pathname === "/lecturer/device-requests"}
+          />
         </Suspense>
       ) : (
         <section className="panel-card">
@@ -407,7 +437,7 @@ export default function App() {
   }, []);
 
   const isAdminRoute = pathname === "/admin";
-  const isLecturerRoute = pathname === "/lecturer";
+  const isLecturerRoute = pathname === "/lecturer" || pathname === "/lecturer/device-requests";
   const isStudentRoute = pathname === "/scan";
   const isStaffRoute = isLecturerRoute || isAdminRoute;
 

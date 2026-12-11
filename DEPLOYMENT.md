@@ -48,6 +48,10 @@ npx --yes supabase@latest functions deploy manage-lecturer-application
 
 Replace `YOUR_PROJECT_REF` with the project reference shown in the Supabase Dashboard URL. `link` may prompt for the database password. Review the dry-run migration list before applying it. `admin-health` has JWT verification enabled in `supabase/config.toml`; do not deploy it with JWT verification disabled.
 
+The `20261211000200_department_scoped_lecturer_support.sql` migration adds lecturer department assignments, public read-only access to active department names for registration, and department-scoped device-change review. Deploy the updated `manage-lecturer-application` function as shown above so approvals and existing lecturer department assignments update Auth metadata.
+
+New lecturer applicants select a department, which a Super Admin confirms when approving the application. In Super Admin → Lecturer applications, use **Lecturer departments** to assign departments to already-approved applicants; they must sign out and back in to receive the updated department claim. Lecturer phone-change requests are available at `/lecturer/device-requests`, searchable by student name or matric number, and both request visibility and approval are restricted to the lecturer's assigned department. Super Admins retain access across departments.
+
 Optional local migration/function check (requires Docker Desktop):
 
 ```powershell

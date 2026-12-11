@@ -73,6 +73,9 @@ export interface DeviceChangeRequest {
   reviewed_by: string | null;
   reviewed_at: string | null;
   created_at: string;
+  student_full_name?: string;
+  department_code?: string;
+  department_name?: string;
 }
 
 export interface LectureSession {

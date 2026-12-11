@@ -58,12 +58,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if (!parsedBody || typeof parsedBody !== "object") {
     return respond({ error: "A valid JSON request is required." }, 400);
   }
-  const body = parsedBody as { applicationId?: unknown; decision?: unknown };
+  const body = parsedBody as { applicationId?: unknown; decision?: unknown; departmentId?: unknown };
   const applicationId = typeof body.applicationId === "string" ? body.applicationId : "";
   const decision = body.decision;
+  const departmentId = typeof body.departmentId === "string" ? body.departmentId : "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)
-      || (decision !== "approve" && decision !== "reject")) {
-    return respond({ error: "A valid application ID and approval decision are required." }, 400);
+      || (decision !== "approve" && decision !== "reject" && decision !== "assign_department")
+      || (decision !== "reject" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(departmentId))) {
+    return respond({ error: "A valid application ID, department, and lecturer decision are required." }, 400);
   }
 
   const admin = createClient(supabaseUrl, serviceKey, {
@@ -71,18 +73,70 @@ Deno.serve(async (request: Request): Promise<Response> => {
   });
   const { data: application, error: lookupError } = await admin
     .from("lecturer_applications")
-    .select("id,user_id,full_name,lecturer_identifier,status")
+    .select("id,user_id,full_name,lecturer_identifier,department_id,status")
     .eq("id", applicationId)
     .maybeSingle();
 
   if (lookupError) return respond({ error: "Could not load the lecturer application.", detail: lookupError.message }, 503);
   if (!application) return respond({ error: "Lecturer application not found." }, 404);
+  if (decision === "assign_department") {
+    if (application.status !== "APPROVED") {
+      return respond({ error: "Only an approved lecturer can have their department reassigned." }, 409);
+    }
+    const { data: department, error: departmentError } = await admin
+      .from("departments")
+      .select("id")
+      .eq("id", departmentId)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (departmentError) return respond({ error: "Could not verify the selected department.", detail: departmentError.message }, 503);
+    if (!department) return respond({ error: "Choose an active department." }, 400);
+    const { data: target, error: targetError } = await admin.auth.admin.getUserById(application.user_id);
+    if (targetError || !target.user) return respond({ error: "Could not load the lecturer's Auth account." }, 503);
+
+    const previousMetadata = target.user.app_metadata ?? {};
+    const nextMetadata = { ...previousMetadata, department_id: departmentId };
+    const { error: roleError } = await admin.auth.admin.updateUserById(application.user_id, {
+      app_metadata: nextMetadata,
+    });
+    if (roleError) {
+      return respond({ error: "Could not assign the lecturer department.", detail: roleError.message }, 503);
+    }
+
+    const { error: assignmentError } = await admin
+      .from("lecturer_applications")
+      .update({ department_id: departmentId })
+      .eq("id", applicationId)
+      .eq("status", "APPROVED");
+    if (assignmentError) {
+      await admin.auth.admin.updateUserById(application.user_id, { app_metadata: previousMetadata });
+      return respond({ error: "Could not save the lecturer department.", detail: assignmentError.message }, 503);
+    }
+    return respond({ ok: true, applicationId, departmentId });
+  }
+
   if (application.status !== "PENDING") return respond({ error: "This lecturer application has already been reviewed." }, 409);
+  const approvedDepartmentId = decision === "approve" ? departmentId : null;
+  if (decision === "approve") {
+    const { data: assignedDepartment, error: assignedDepartmentError } = await admin
+      .from("departments")
+      .select("id")
+      .eq("id", departmentId)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (assignedDepartmentError) return respond({ error: "Could not verify the lecturer's department.", detail: assignedDepartmentError.message }, 503);
+    if (!assignedDepartment) return respond({ error: "The lecturer's department is inactive. Assign an active department before approving." }, 400);
+  }
 
   const nextStatus = decision === "approve" ? "APPROVED" : "REJECTED";
   const { data: reviewed, error: reviewError } = await admin
     .from("lecturer_applications")
-    .update({ status: nextStatus, reviewed_by: callerData.user.id, reviewed_at: new Date().toISOString() })
+    .update({
+      status: nextStatus,
+      department_id: decision === "approve" ? departmentId : application.department_id,
+      reviewed_by: callerData.user.id,
+      reviewed_at: new Date().toISOString(),
+    })
     .eq("id", applicationId)
     .eq("status", "PENDING")
     .select("id,status")
@@ -105,6 +159,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       role: "lecturer",
       lecturer_identifier: application.lecturer_identifier,
       lecturer_name: application.full_name,
+      department_id: approvedDepartmentId,
     };
     const { error: roleError } = await admin.auth.admin.updateUserById(application.user_id, {
       app_metadata: nextMetadata,

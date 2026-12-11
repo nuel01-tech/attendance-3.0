@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import type { Department } from "../../types/attendance";
+import { listActiveDepartments } from "../../services/attendance";
 import {
+  assignLecturerDepartment,
+  listApprovedLecturers,
   listLecturerApplications,
   reviewLecturerApplication,
   type LecturerApplication,
@@ -7,15 +11,34 @@ import {
 
 export function LecturerApprovalsPanel() {
   const [applications, setApplications] = useState<LecturerApplication[]>([]);
+  const [approvedLecturers, setApprovedLecturers] = useState<LecturerApplication[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [departmentSelections, setDepartmentSelections] = useState<Record<string, string>>({});
+  const [lecturerSearch, setLecturerSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState("");
+  const [savingDepartmentId, setSavingDepartmentId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setError("");
-    setApplications(await listLecturerApplications());
+    const [pending, approved, activeDepartments] = await Promise.all([
+      listLecturerApplications(),
+      listApprovedLecturers(),
+      listActiveDepartments(),
+    ]);
+    setApplications(pending);
+    setApprovedLecturers(approved);
+    setDepartments(activeDepartments);
+    setDepartmentSelections((current) => {
+      const next = { ...current };
+      for (const application of [...pending, ...approved]) {
+        if (!(application.id in next)) next[application.id] = application.department_id ?? "";
+      }
+      return next;
+    });
   }, []);
 
   const refresh = async () => {
@@ -42,6 +65,11 @@ export function LecturerApprovalsPanel() {
   }, [load]);
 
   const review = async (application: LecturerApplication, decision: "approve" | "reject") => {
+    const departmentId = departmentSelections[application.id] ?? application.department_id ?? "";
+    if (decision === "approve" && !departmentId) {
+      setError("Select the lecturer's department before approving their application.");
+      return;
+    }
     const confirmed = window.confirm(
       decision === "approve"
         ? `Approve lecturer access for ${application.full_name}?`
@@ -52,7 +80,7 @@ export function LecturerApprovalsPanel() {
     setError("");
     setNotice("");
     try {
-      await reviewLecturerApplication(application.id, decision);
+      await reviewLecturerApplication(application.id, decision, departmentId || undefined);
       await load();
       setNotice(decision === "approve"
         ? `${application.full_name} has been approved. They must sign in again to refresh access.`
@@ -63,6 +91,35 @@ export function LecturerApprovalsPanel() {
       setBusyId("");
     }
   };
+
+  const saveDepartment = async (application: LecturerApplication) => {
+    const departmentId = departmentSelections[application.id] ?? application.department_id ?? "";
+    if (!departmentId) {
+      setError("Select a department for this lecturer.");
+      return;
+    }
+    setSavingDepartmentId(application.id);
+    setError("");
+    setNotice("");
+    try {
+      await assignLecturerDepartment(application.id, departmentId);
+      await load();
+      setNotice(`Department assignment saved for ${application.full_name}. They should sign out and back in for the new request permissions.`);
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save this lecturer's department.");
+    } finally {
+      setSavingDepartmentId("");
+    }
+  };
+
+  const filteredLecturers = approvedLecturers.filter((lecturer) => {
+    const term = lecturerSearch.trim().toLowerCase();
+    if (!term) return true;
+    const department = departments.find((row) => row.id === lecturer.department_id);
+    return lecturer.full_name.toLowerCase().includes(term)
+      || lecturer.lecturer_identifier.toLowerCase().includes(term)
+      || Boolean(department && `${department.code} ${department.name}`.toLowerCase().includes(term));
+  });
 
   return (
     <section className="panel-card">
@@ -98,25 +155,100 @@ export function LecturerApprovalsPanel() {
                   <p className="mt-1 text-sm text-slate-600">Staff ID: <strong className="text-ink">{application.lecturer_identifier}</strong></p>
                   <p className="mt-1 text-xs text-slate-500">Submitted {new Date(application.created_at).toLocaleString()}</p>
                 </div>
-                <div className="flex shrink-0 gap-2">
-                  <button
-                    className="button-primary"
-                    type="button"
-                    disabled={busyId === application.id}
-                    onClick={() => void review(application, "approve")}
-                  >{busyId === application.id ? "Processing…" : "Approve"}</button>
-                  <button
-                    className="button-secondary"
-                    type="button"
-                    disabled={busyId === application.id}
-                    onClick={() => void review(application, "reject")}
-                  >Reject</button>
+                <div className="grid w-full gap-3 sm:max-w-sm">
+                  <label className="field-label">Confirm department
+                    <select
+                      value={departmentSelections[application.id] ?? application.department_id ?? ""}
+                      onChange={(event) => setDepartmentSelections((current) => ({
+                        ...current,
+                        [application.id]: event.target.value,
+                      }))}
+                    >
+                      <option value="">Select department</option>
+                      {departments.map((department) => (
+                        <option value={department.id} key={department.id}>{department.code} · {department.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      className="button-primary"
+                      type="button"
+                      disabled={busyId === application.id}
+                      onClick={() => void review(application, "approve")}
+                    >{busyId === application.id ? "Processing…" : "Approve"}</button>
+                    <button
+                      className="button-secondary"
+                      type="button"
+                      disabled={busyId === application.id}
+                      onClick={() => void review(application, "reject")}
+                    >Reject</button>
+                  </div>
                 </div>
               </div>
             </article>
           ))}
         </div>
       )}
+
+      <div className="mt-8 border-t border-slate-100 pt-6">
+        <p className="eyebrow">Existing staff</p>
+        <h3 className="text-lg font-bold text-ink">Lecturer departments</h3>
+        <p className="mt-1 text-sm leading-6 text-slate-600">
+          Assign or update departments for approved lecturers. Their department controls which student phone-change requests they can review.
+        </p>
+        <label className="field-label mt-4">
+          Search lecturers
+          <input
+            type="search"
+            value={lecturerSearch}
+            onChange={(event) => setLecturerSearch(event.target.value)}
+            placeholder="Name, lecturer ID, or department"
+          />
+        </label>
+        {filteredLecturers.length === 0 ? (
+          <p className="mt-4 rounded-2xl bg-canvas p-4 text-sm text-slate-600">No approved lecturers match this search.</p>
+        ) : (
+          <div className="mt-4 divide-y divide-slate-100">
+            {filteredLecturers.map((lecturer) => (
+              <article key={lecturer.id} className="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                <div>
+                  <p className="font-bold text-ink">{lecturer.full_name}</p>
+                  <p className="mt-1 text-sm text-slate-600">Lecturer ID: {lecturer.lecturer_identifier}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Current department: {departments.find((department) => department.id === lecturer.department_id)?.code ?? "Not assigned"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <label className="field-label min-w-56">
+                    Department
+                    <select
+                      value={departmentSelections[lecturer.id] ?? lecturer.department_id ?? ""}
+                      onChange={(event) => setDepartmentSelections((current) => ({
+                        ...current,
+                        [lecturer.id]: event.target.value,
+                      }))}
+                    >
+                      <option value="">Select department</option>
+                      {departments.map((department) => (
+                        <option value={department.id} key={department.id}>{department.code} · {department.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="button-secondary self-end"
+                    type="button"
+                    disabled={savingDepartmentId === lecturer.id}
+                    onClick={() => void saveDepartment(lecturer)}
+                  >
+                    {savingDepartmentId === lecturer.id ? "Saving…" : "Save department"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

@@ -22,6 +22,14 @@ export async function listActiveDepartments(): Promise<Department[]> {
   return listActiveDepartmentsForClient(requireSupabase());
 }
 
+export async function listDepartmentsForRegistration(): Promise<Pick<Department, "id" | "code" | "name">[]> {
+  const { data, error } = await requireSupabase()
+    .rpc("list_public_departments")
+    .returns<Pick<Department, "id" | "code" | "name">[]>();
+  throwOnError(error);
+  return data ?? [];
+}
+
 export async function listAcademicLevels(): Promise<AcademicLevelRow[]> {
   const { data, error } = await requireSupabase()
     .from("academic_levels")
@@ -106,12 +114,9 @@ export async function saveAttendanceSheet(sessionId: string): Promise<string> {
   return data;
 }
 
-export async function listPendingDeviceChanges(): Promise<DeviceChangeRequest[]> {
+export async function listPendingDeviceChanges(search = ""): Promise<DeviceChangeRequest[]> {
   const { data, error } = await requireSupabase()
-    .from("device_change_requests")
-    .select("id,matric_number,requested_device_id,reason,status,reviewed_by,reviewed_at,created_at")
-    .eq("status", "PENDING")
-    .order("created_at")
+    .rpc("list_department_device_change_requests", { p_search: search.trim() || null })
     .returns<DeviceChangeRequest[]>();
   throwOnError(error);
   return data ?? [];
