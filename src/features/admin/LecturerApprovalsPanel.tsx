@@ -92,7 +92,9 @@ export function LecturerApprovalsPanel() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h3 className="font-bold text-ink">{application.full_name}</h3>
-                  <p className="mt-1 break-all text-sm text-slate-600">{application.email}</p>
+                  {!application.email.endsWith("@login.invalid") && (
+                    <p className="mt-1 break-all text-sm text-slate-600">{application.email}</p>
+                  )}
                   <p className="mt-1 text-sm text-slate-600">Staff ID: <strong className="text-ink">{application.lecturer_identifier}</strong></p>
                   <p className="mt-1 text-xs text-slate-500">Submitted {new Date(application.created_at).toLocaleString()}</p>
                 </div>

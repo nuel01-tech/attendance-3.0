@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
+import { getLecturerAuthEmail } from "./lib/lecturerAuth";
 import { studentSupabase, supabase, supabaseConfigured } from "./lib/supabase";
 
 type Portal = "student" | "lecturer" | "admin";
@@ -142,8 +143,9 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
         if (!fullName.trim() || !lecturerIdentifier.trim()) {
           throw new Error("Enter your full name and staff identifier.");
         }
+        const authEmail = await getLecturerAuthEmail(lecturerIdentifier);
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim().toLowerCase(),
+          email: authEmail,
           password,
           options: {
             data: {
@@ -159,12 +161,15 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
           if (signOutError) throw signOutError;
           setNotice("Your lecturer application has been submitted. You can sign in after the Super Admin approves it.");
         } else {
-          setNotice("Your registration was received. Check your email if verification is required. Lecturer access will remain pending until the Super Admin approves it.");
+          setRegistering(false);
+          setError("Supabase did not return a session. Disable email confirmation in Supabase Authentication settings, then try signing in with your lecturer ID. If you just submitted this ID, try signing in before registering again.");
         }
-        setRegistering(false);
       } else {
+        const authEmail = mode === "lecturer"
+          ? await getLecturerAuthEmail(lecturerIdentifier)
+          : email.trim().toLowerCase();
         const { error: authError } = await supabase.auth.signInWithPassword({
-          email: email.trim().toLowerCase(),
+          email: authEmail,
           password,
         });
         if (authError) throw authError;
@@ -185,23 +190,23 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
         {mode === "admin"
           ? "This protected route is reserved for the Super Admin."
           : registering
-            ? "Create your account request. Your account cannot access lecturer tools until it is approved."
-            : "Sign in with your approved lecturer account, or request access if you are new."}
+            ? "Create an account with your lecturer ID and password. Lecturer tools unlock after Super Admin approval."
+            : "Sign in with your lecturer ID and password, or request access if you are new."}
       </p>
       <form className="mt-6 grid gap-4" onSubmit={(event) => void submit(event)}>
-        {registering && (
+        {mode === "lecturer" && (
           <>
-            <label className="field-label">Full name
+            {registering && <label className="field-label">Full name
               <input autoComplete="name" required maxLength={120} value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Your full name" />
-            </label>
-            <label className="field-label">Lecturer / staff identifier
-              <input autoComplete="off" required maxLength={40} value={lecturerIdentifier} onChange={(event) => setLecturerIdentifier(event.target.value.toUpperCase())} placeholder="Your staff ID" />
+            </label>}
+            <label className="field-label">Lecturer / staff ID
+              <input autoComplete="username" required maxLength={40} value={lecturerIdentifier} onChange={(event) => setLecturerIdentifier(event.target.value.toUpperCase())} placeholder="Your lecturer ID" />
             </label>
           </>
         )}
-        <label className="field-label">Email address
-          <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Staff email" />
-        </label>
+        {mode === "admin" && <label className="field-label">Email address
+          <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Administrator email" />
+        </label>}
         <label className="field-label">Password
           <input type="password" autoComplete={registering ? "new-password" : "current-password"} required minLength={registering ? 8 : 1} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={registering ? "At least 8 characters" : "Password"} />
         </label>

@@ -82,6 +82,30 @@ try {
 
 The script updates `app_metadata`, not user-editable metadata. For a lecturer, use `SUPABASE_ROLE=lecturer`; optionally set `SUPABASE_LECTURER_IDENTIFIER` before running the script. Have the user sign out and back in so the JWT receives the new role. Never run this script in the browser or expose its secret key through Vite/Netlify.
 
+### Lecturer ID and password sign-in
+
+Lecturers sign in with their lecturer ID and password. The app derives an internal, non-deliverable Supabase Auth email alias from the normalized lecturer ID; lecturers do not enter an email address. Super Admins continue to sign in with their email. Lecturer applications remain pending until a Super Admin approves them.
+
+Before deploying this sign-in change, open Supabase **Authentication → Sign In / Providers → Email** and disable **Confirm email**. This affects email/password sign-ups project-wide; it is appropriate here because the public lecturer registration uses an internal `.invalid` alias and lecturer privileges are granted only after Super Admin approval. Do not disable RLS or expose the service-role key.
+
+Existing lecturer accounts can keep their passwords. Run a dry run, review the count, then apply the one-time Auth email-alias migration. The script changes each lecturer Auth email and marks that alias confirmed; it does not change passwords or Super Admin accounts. Use a Supabase secret/service-role key only in the current PowerShell process:
+
+```powershell
+$secure = Read-Host "Supabase secret API key (not the publishable key)" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
+  $env:SUPABASE_SECRET_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  npm run migrate:lecturer-logins
+  npm run migrate:lecturer-logins -- --apply
+} finally {
+  Remove-Item Env:\SUPABASE_URL, Env:\SUPABASE_SECRET_KEY -ErrorAction SilentlyContinue
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+}
+```
+
+Run the dry run first and check the number of accounts. The migration is safe to rerun: already-converted accounts are skipped. After applying it, deploy the frontend and have lecturers sign in with their existing password and lecturer ID. No SQL change is needed for this login conversion; the lecturer-application table must already have been deployed.
+
 ### Verify RLS is enabled and policies exist
 
 Run these read-only checks in the Supabase SQL Editor:

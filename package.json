@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "set:auth-role": "node scripts/set-auth-role.mjs"
+    "set:auth-role": "node scripts/set-auth-role.mjs",
+    "migrate:lecturer-logins": "node scripts/migrate-lecturer-logins.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
