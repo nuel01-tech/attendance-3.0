@@ -11,6 +11,7 @@ import type {
 import { exportAttendanceSheet } from "../../lib/exportAttendanceSheet";
 import { QrScanner } from "../../components/QrScanner";
 import {
+  deleteLectureSession,
   listActiveDepartments,
   listAcademicLevels,
   listLecturerSessions,
@@ -54,6 +55,8 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
   const [requests, setRequests] = useState<DeviceChangeRequest[]>([]);
   const [expandedSheetId, setExpandedSheetId] = useState("");
   const [savingSessionId, setSavingSessionId] = useState("");
+  const [sessionToDelete, setSessionToDelete] = useState<LectureSession | null>(null);
+  const [deletingSessionId, setDeletingSessionId] = useState("");
   const [exportingSheetId, setExportingSheetId] = useState("");
   const [reviewingRequestId, setReviewingRequestId] = useState("");
   const [requestSearch, setRequestSearch] = useState("");
@@ -119,6 +122,9 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
     setError("");
     try {
       const token = extractHallToken(value);
+      if (!/^[0-9a-f]{64}$/i.test(token)) {
+        throw new Error("Use the hall QR or paste its QR token to start a lecture session. Short hall codes are for student attendance lookup.");
+      }
       const result = await resolveHallQr(token);
       setHall(result);
       setHallToken(token);
@@ -184,6 +190,24 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
     }
   };
 
+  const removeSession = async (session: LectureSession) => {
+    setDeletingSessionId(session.id);
+    setError("");
+    setNotice("");
+    try {
+      await deleteLectureSession(session.id);
+      setSessions((current) => current.filter((item) => item.id !== session.id));
+      setSheets((current) => current.filter((sheet) => sheet.session_id !== session.id));
+      setExpandedSheetId("");
+      setNotice(`Session ${session.course_code} was deleted.`);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete the lecture session.");
+    } finally {
+      setDeletingSessionId("");
+      setSessionToDelete(null);
+    }
+  };
+
   const downloadSheet = async (sheet: SavedAttendanceSheet) => {
     setExportingSheetId(sheet.id);
     setError("");
@@ -217,10 +241,41 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
     () => new Map(sheets.map((sheet) => [sheet.session_id, sheet])),
     [sheets],
   );
+  const dismissFeedback = () => {
+    setError("");
+    setNotice("");
+  };
+  const dialogs = (
+    <>
+      {(error || notice) && (
+        <LecturerDialog
+          title={error ? "Something went wrong" : "Done"}
+          message={error || notice}
+          tone={error ? "error" : "success"}
+          onCancel={dismissFeedback}
+          onConfirm={dismissFeedback}
+        />
+      )}
+      {sessionToDelete && (
+        <LecturerDialog
+          title="Delete lecture session?"
+          message={`Delete ${sessionToDelete.course_code}? Sessions with attendance history cannot be deleted so those records remain intact.`}
+          tone="error"
+          cancelLabel="Cancel"
+          confirmLabel={deletingSessionId === sessionToDelete.id ? "Deleting…" : "Delete session"}
+          confirmDisabled={Boolean(deletingSessionId)}
+          onCancel={() => {
+            if (!deletingSessionId) setSessionToDelete(null);
+          }}
+          onConfirm={() => void removeSession(sessionToDelete)}
+        />
+      )}
+    </>
+  );
 
   if (showDeviceRequests) {
     return (
-      <div className="space-y-5">
+      <div className="min-w-0 w-full max-w-full space-y-5 overflow-x-clip">
         <section className="panel-card">
           <button
             className="button-secondary mb-4"
@@ -239,6 +294,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
           <label className="field-label mt-5">
             Search requests
             <input
+              className="min-w-0 w-full"
               type="search"
               value={requestSearch}
               onChange={(event) => setRequestSearch(event.target.value)}
@@ -259,22 +315,20 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
             {loadingRequests ? "Searching…" : "Refresh"}
           </button>
         </section>
-        {error && <p className="notice-error" role="alert">{error}</p>}
-        {notice && <p className="notice-success" role="status">{notice}</p>}
         {requests.length === 0 ? (
           <p className="panel-card text-sm text-slate-600">
             {loadingRequests ? "Loading requests…" : "No matching pending phone-change requests."}
           </p>
         ) : (
-          <section className="panel-card">
+          <section className="panel-card min-w-0 max-w-full">
             <p className="mb-4 text-sm font-semibold text-slate-600">
               {requests.length} pending request{requests.length === 1 ? "" : "s"}
             </p>
             <div className="grid gap-3">
               {requests.map((request) => (
-                <article key={request.id} className="rounded-2xl border border-slate-100 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0">
+                <article key={request.id} className="min-w-0 max-w-full rounded-2xl border border-slate-100 p-4">
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                       <p className="font-bold text-ink">{request.student_full_name ?? "Student"} · {request.matric_number}</p>
                       <p className="mt-1 text-sm text-slate-600">
                         {request.department_code} · {request.department_name}
@@ -305,18 +359,19 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
             </div>
           </section>
         )}
+        {dialogs}
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 w-full max-w-full space-y-5 overflow-x-clip">
       <section className="panel-card">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
             <p className="eyebrow">Lecturer workspace</p>
             <h2 className="section-title">Welcome</h2>
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">
               {lecturerIdentifier || user.email} · Start sessions, review device requests, and manage saved sheets.
             </p>
           </div>
@@ -324,11 +379,8 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
         </div>
       </section>
 
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {notice && <p className="notice-success" role="status">{notice}</p>}
-
-      <section className="panel-card flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <section className="panel-card flex min-w-0 max-w-full flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
           <p className="eyebrow">Student support</p>
           <h2 className="font-bold text-ink">Phone change requests</h2>
           <p className="mt-1 text-sm text-slate-600">Review requests from students in your department on a separate page.</p>
@@ -343,12 +395,11 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
       </section>
 
       {(
-        <section className="panel-card">
+        <section className="panel-card min-w-0 max-w-full">
           <p className="eyebrow">New lecture</p>
           <h2 className="section-title">Start a session</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Scan the hall QR or open this screen from a QR URL containing <code>?hall=…</code>. The token is checked
-            by Supabase and removed from the address after resolution.
+            Scan the hall QR or paste its QR token. Hall codes are available to students for attendance lookup.
           </p>
 
           {!hall ? (
@@ -477,9 +528,9 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
       )}
 
       {(
-        <section className="panel-card">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+        <section className="panel-card min-w-0 max-w-full">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 break-words">
               <p className="eyebrow">Session archive</p>
               <h2 className="section-title">Saved Attendance Sheets</h2>
               <p className="mt-2 text-sm text-slate-600">
@@ -505,9 +556,9 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                 const sheet = savedSheetBySession.get(session.id);
                 const expanded = expandedSheetId === session.id && Boolean(sheet);
                 return (
-                  <article key={session.id} className="rounded-2xl border border-slate-100 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
+                  <article key={session.id} className="min-w-0 max-w-full rounded-2xl border border-slate-100 p-4">
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-ink">{session.course_code}</h3>
                           {session.is_general_course && <span className="status-pill status-good">General</span>}
@@ -522,7 +573,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                           </p>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
                         <button
                           className="button-secondary"
                           disabled={savingSessionId === session.id}
@@ -547,6 +598,13 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                             </button>
                           </>
                         )}
+                        <button
+                          className="button-secondary text-rose-700 hover:border-rose-300 hover:text-rose-800"
+                          type="button"
+                          onClick={() => setSessionToDelete(session)}
+                        >
+                          Delete session
+                        </button>
                       </div>
                     </div>
                     {expanded && sheet && <SheetDetails sheet={sheet} />}
@@ -558,6 +616,55 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
         </section>
       )}
 
+      {dialogs}
+    </div>
+  );
+}
+
+function LecturerDialog({
+  title,
+  message,
+  tone,
+  onCancel,
+  onConfirm,
+  cancelLabel = "Cancel",
+  confirmLabel = "OK",
+  confirmDisabled = false,
+}: {
+  title: string;
+  message: string;
+  tone: "error" | "success";
+  onCancel: () => void;
+  onConfirm: () => void;
+  cancelLabel?: string;
+  confirmLabel?: string;
+  confirmDisabled?: boolean;
+}) {
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
+      <section
+        aria-labelledby="lecturer-dialog-title"
+        aria-modal="true"
+        className="w-full min-w-0 max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+        role={tone === "error" ? "alertdialog" : "dialog"}
+      >
+        <h2 className="text-lg font-extrabold text-ink" id="lecturer-dialog-title">{title}</h2>
+        <p className="mt-3 break-words text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">{message}</p>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button className="button-secondary" type="button" disabled={confirmDisabled} onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            className={tone === "error" ? "button-primary bg-rose-700 hover:bg-rose-800" : "button-primary"}
+            type="button"
+            disabled={confirmDisabled}
+            autoFocus
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -567,7 +674,7 @@ function SheetDetails({ sheet }: { sheet: SavedAttendanceSheet }) {
   const carryover = sheet.records_json.filter((record) => record.status === "CARRY_OVER_FLAG");
 
   return (
-    <div className="mt-5 grid gap-4 border-t border-slate-100 pt-4 lg:grid-cols-2">
+    <div className="mt-5 grid min-w-0 gap-4 border-t border-slate-100 pt-4 lg:grid-cols-2">
       <AttendanceList title="Main attendance" rows={marked} empty="No main attendance marks in this snapshot." />
       <AttendanceList title="Carry-over review" rows={carryover} empty="No carry-over submissions in this snapshot." />
     </div>
@@ -584,7 +691,7 @@ function AttendanceList({
   empty: string;
 }) {
   return (
-    <div className="rounded-2xl bg-canvas p-4">
+    <div className="min-w-0 max-w-full rounded-2xl bg-canvas p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h4 className="font-bold text-ink">{title}</h4>
         <span className="status-pill status-good">{rows.length}</span>
@@ -592,11 +699,11 @@ function AttendanceList({
       {rows.length === 0 ? (
         <p className="text-sm text-slate-500">{empty}</p>
       ) : (
-        <div className="max-h-80 space-y-2 overflow-auto">
+        <div className="max-h-80 space-y-2 overflow-x-hidden overflow-y-auto">
           {rows.map((row) => (
-            <div key={`${row.matric_number}-${row.marked_at}`} className="rounded-xl bg-white p-3">
-              <p className="text-sm font-bold text-ink">{row.full_name}</p>
-              <p className="mt-1 text-xs text-slate-600">
+            <div key={`${row.matric_number}-${row.marked_at}`} className="min-w-0 max-w-full rounded-xl bg-white p-3">
+              <p className="break-words text-sm font-bold text-ink [overflow-wrap:anywhere]">{row.full_name}</p>
+              <p className="mt-1 break-words text-xs text-slate-600 [overflow-wrap:anywhere]">
                 {row.matric_number} · {row.department_code} · {row.level} Level
               </p>
               <p className="mt-1 text-xs text-slate-500">

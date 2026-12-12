@@ -19,7 +19,6 @@ interface QrCard extends AdminHallQrResult {
 }
 
 interface HallDraft {
-  code: string;
   name: string;
   latitude: string;
   longitude: string;
@@ -27,7 +26,6 @@ interface HallDraft {
 }
 
 const blankDraft: HallDraft = {
-  code: "",
   name: "",
   latitude: "",
   longitude: "",
@@ -56,7 +54,6 @@ async function makeQrCard(result: AdminHallQrResult): Promise<QrCard> {
 
 function toValues(draft: HallDraft): HallFormValues {
   return {
-    code: draft.code.trim().toUpperCase(),
     name: draft.name.trim(),
     latitude: Number(draft.latitude),
     longitude: Number(draft.longitude),
@@ -66,7 +63,6 @@ function toValues(draft: HallDraft): HallFormValues {
 
 function toDraft(hall: LectureHall): HallDraft {
   return {
-    code: hall.code,
     name: hall.name,
     latitude: String(hall.latitude),
     longitude: String(hall.longitude),
@@ -125,7 +121,7 @@ export function HallsPanel() {
           qr_token: token,
         });
         setQrPreview(card);
-        setNotice("Lecture hall created. Save or print its QR code now; the raw token is not stored.");
+        setNotice(`Lecture hall created with code ${hall.code}. Print its QR or share the code for manual entry.`);
         await loadHalls();
       }
       resetForm();
@@ -221,16 +217,18 @@ export function HallsPanel() {
   };
 
   const removeHall = async (hall: LectureHall) => {
-    if (!window.confirm(`Delete ${hall.code} — ${hall.name}? Existing sessions may prevent deletion.`)) {
+    if (!window.confirm(`Remove ${hall.code} — ${hall.name}? Halls with session history will be deactivated so attendance records are preserved.`)) {
       return;
     }
     setBusyHallId(hall.id);
     setError("");
     setNotice("");
     try {
-      await deleteAdminHall(hall.id);
+      const result = await deleteAdminHall(hall.id);
       await loadHalls();
-      setNotice(`${hall.code} was deleted.`);
+      setNotice(result === "DEACTIVATED"
+        ? `${hall.code} was deactivated because it has lecture-session history.`
+        : `${hall.code} was deleted.`);
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Could not delete the hall.");
     } finally {
@@ -249,7 +247,7 @@ export function HallsPanel() {
             <p className="eyebrow">Campus locations</p>
             <h2 className="section-title">{editingHallId ? "Edit lecture hall" : "Register a lecture hall"}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">
-              QR tokens are generated securely and stored as hashes. Issuing a replacement invalidates the old code.
+              New hall codes use the initials from the hall name, such as Academic Complex Room → ACR-0001. Students can scan the QR or enter the printed code. QR tokens are stored as hashes; issuing a replacement invalidates the previous QR.
             </p>
           </div>
           <button
@@ -264,12 +262,8 @@ export function HallsPanel() {
 
         <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void saveHall(event)}>
           <label className="field-label">
-            Hall code
-            <input required maxLength={24} value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value })} placeholder="LLT3" />
-          </label>
-          <label className="field-label">
             Hall name
-            <input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Lecture Theatre 3" />
+            <input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Academic Complex Room" />
           </label>
           <label className="field-label">
             Latitude
@@ -294,6 +288,11 @@ export function HallsPanel() {
             </button>
             {editingHallId && <button className="button-secondary" onClick={resetForm} type="button">Cancel edit</button>}
           </div>
+          {!editingHallId && (
+            <p className="text-sm text-slate-500 sm:col-span-2">
+              The hall code will be assigned automatically from the name (for example, Academic Complex Room → ACR-0001).
+            </p>
+          )}
         </form>
       </section>
 
@@ -303,14 +302,15 @@ export function HallsPanel() {
             <div>
               <p className="eyebrow">Hall QR code</p>
               <h2 className="section-title">{qrPreview.hall_code} · {qrPreview.hall_name}</h2>
-              <p className="mt-2 max-w-2xl break-all text-xs text-slate-500">{qrPreview.url}</p>
+              <p className="mt-2 text-sm text-slate-600">Manual entry code</p>
+              <p className="mt-1 font-mono text-2xl font-extrabold tracking-wider text-forest">{qrPreview.hall_code}</p>
             </div>
             <button className="button-secondary no-print" onClick={() => window.print()} type="button">Print QR</button>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl bg-white p-4">
             <img className="h-48 w-48" src={qrPreview.image} alt={`Attendance QR code for ${qrPreview.hall_code}`} />
             <p className="max-w-md text-sm leading-6 text-slate-600">
-              Scan this code in the attendance app to verify the hall. Store this QR safely; its token cannot be recovered after leaving this page.
+              Students can scan this QR or type the hall code shown above. The QR token remains the secure scan value; the hall code is a public fallback and does not replace location or active-session checks.
             </p>
           </div>
         </section>
@@ -332,7 +332,7 @@ export function HallsPanel() {
               <article className="print-hall-card" key={card.hall_id}>
                 <img src={card.image} alt={`Attendance QR code for ${card.hall_code}`} />
                 <h2>{card.hall_code} · {card.hall_name}</h2>
-                <p>Scan this code in the university attendance app to select this lecture hall.</p>
+                <p>Scan this QR or enter hall code <strong>{card.hall_code}</strong> in the university attendance app. Attendance still requires an active session and confirmed location.</p>
               </article>
             ))}
           </div>

@@ -168,6 +168,10 @@ export interface Database {
         Args: Record<string, never>;
         Returns: string | null;
       };
+      delete_lecture_session: {
+        Args: { p_session_id: string };
+        Returns: void;
+      };
       haversine_distance_m: {
         Args: {
           p_lat1: number;
@@ -216,6 +220,20 @@ export interface Database {
       admin_rotate_hall_qr: {
         Args: { p_hall_id: string };
         Returns: AdminHallQrResult[];
+      };
+      admin_delete_hall: {
+        Args: { p_hall_id: string };
+        Returns: string;
+      };
+      admin_create_hall: {
+        Args: {
+          p_name: string;
+          p_latitude: number;
+          p_longitude: number;
+          p_allowed_radius_meters: number;
+          p_qr_token_hash: string;
+        };
+        Returns: LectureHall[];
       };
       admin_rotate_all_hall_qrs: {
         Args: Record<string, never>;

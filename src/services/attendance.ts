@@ -56,6 +56,12 @@ export async function startLectureSession(
   return data;
 }
 
+export async function deleteLectureSession(sessionId: string): Promise<void> {
+  const { error } = await requireSupabase()
+    .rpc("delete_lecture_session", { p_session_id: sessionId });
+  throwOnError(error);
+}
+
 export async function listLecturerSessions(
   lecturerIdentifier: string,
 ): Promise<LectureSession[]> {

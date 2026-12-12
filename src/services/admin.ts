@@ -37,7 +37,7 @@ export async function listAdminHalls(): Promise<LectureHall[]> {
 
 export type HallFormValues = Pick<
   LectureHall,
-  "code" | "name" | "latitude" | "longitude" | "allowed_radius_meters"
+  "name" | "latitude" | "longitude" | "allowed_radius_meters"
 >;
 
 export async function createAdminHall(
@@ -45,16 +45,18 @@ export async function createAdminHall(
   tokenHash: string,
 ): Promise<LectureHall> {
   const { data, error } = await requireSupabase()
-    .from("lecture_halls")
-    .insert({ ...values, qr_token: tokenHash })
-    .select(hallColumns)
-    .single()
-    .returns<LectureHall>();
+    .rpc("admin_create_hall", {
+      p_name: values.name,
+      p_latitude: values.latitude,
+      p_longitude: values.longitude,
+      p_allowed_radius_meters: values.allowed_radius_meters,
+      p_qr_token_hash: tokenHash,
+    });
   throwOnError(error);
-  if (!data) {
+  if (!data?.[0]) {
     throw new Error("The lecture hall was not created.");
   }
-  return data;
+  return data[0];
 }
 
 export async function updateAdminHall(
@@ -83,9 +85,14 @@ export async function setAdminHallActive(hallId: string, isActive: boolean): Pro
   throwOnError(error);
 }
 
-export async function deleteAdminHall(hallId: string): Promise<void> {
-  const { error } = await requireSupabase().from("lecture_halls").delete().eq("id", hallId);
+export async function deleteAdminHall(hallId: string): Promise<"DELETED" | "DEACTIVATED"> {
+  const { data, error } = await requireSupabase()
+    .rpc("admin_delete_hall", { p_hall_id: hallId });
   throwOnError(error);
+  if (data !== "DELETED" && data !== "DEACTIVATED") {
+    throw new Error("The lecture hall could not be deleted or deactivated.");
+  }
+  return data;
 }
 
 export async function rotateAdminHallQr(hallId: string): Promise<AdminHallQrResult> {

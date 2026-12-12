@@ -465,7 +465,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
   const submitMark = async (session: LectureSession, isCarryoverConfirmed: boolean) => {
     if (!student || !hall || !hallToken || !deviceId) {
-      setQrError("Scan the active lecture hall QR before marking attendance.");
+      setQrError("Scan the hall QR or enter its code before marking attendance.");
       return;
     }
     setSubmittingSessionId(session.id);
@@ -701,7 +701,7 @@ export function StudentPortal({ user }: StudentPortalProps) {
                   <p className="eyebrow">Mark attendance</p>
                   <h2 className="section-title">Scan your lecture hall</h2>
                   <p className="mt-2 text-sm text-slate-600">
-                    Scan the hall QR or enter its QR URL/token. Location is checked in parallel with hall verification.
+                    Scan the hall QR or enter its short hall code, such as ACR-0001. Your location is checked before attendance is available.
                   </p>
                 </div>
                 {hall && (
@@ -751,19 +751,19 @@ export function StudentPortal({ user }: StudentPortalProps) {
                     }}
                   >
                     <label className="field-label">
-                      Manual QR fallback
+                      Hall code or QR value
                       <input
                         value={qrInput}
                         onFocus={() => {
                           startLocationWarmup(12_000);
                         }}
                         onChange={(event) => setQrInput(event.target.value)}
-                        placeholder="Paste hall QR URL or token"
+                        placeholder="Enter code (e.g. ACR-0001) or paste QR URL"
                         autoComplete="off"
                       />
                     </label>
                     <button className="button-secondary" disabled={qrBusy || !qrInput.trim()}>
-                      {qrBusy ? "Checking hall…" : "Use QR value"}
+                      {qrBusy ? "Checking hall…" : "Find hall"}
                     </button>
                   </form>
                 </div>

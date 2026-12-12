@@ -52,6 +52,10 @@ The `20261211000200_department_scoped_lecturer_support.sql` migration adds lectu
 
 New lecturer applicants select a department, which a Super Admin confirms when approving the application. In Super Admin → Lecturer applications, use **Lecturer departments** to assign departments to already-approved applicants; they must sign out and back in to receive the updated department claim. Lecturer phone-change requests are available at `/lecturer/device-requests`, searchable by student name or matric number, and both request visibility and approval are restricted to the lecturer's assigned department. Super Admins retain access across departments.
 
+The `20261212000100_short_hall_codes.sql` migration enables short public hall codes and automatic code assignment for new halls (initials from the hall name plus a sequence, for example `ACR-0001`). Apply this migration before deploying the matching frontend. Existing halls keep their current codes. Students can scan the existing random-token QR or enter the hall code; code lookup does not bypass active-session, device, GPS-accuracy, or geofence checks. Lecturers still need a hall QR/token to start a session. QR tokens remain random and secret.
+
+The `20261212000200_safe_session_and_hall_deletion.sql` migration adds lecturer-authorized deletion for sessions with no attendance history and a safe Super Admin hall-removal RPC. Sessions with attendance history are retained, and halls referenced by sessions are deactivated instead of deleted. Apply this migration before deploying the matching frontend.
+
 Optional local migration/function check (requires Docker Desktop):
 
 ```powershell
