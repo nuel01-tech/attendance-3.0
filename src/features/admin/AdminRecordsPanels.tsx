@@ -6,6 +6,7 @@ import {
 } from "../../services/admin";
 import { reviewDeviceChange } from "../../services/attendance";
 import { exportAttendanceSheet } from "../../lib/exportAttendanceSheet";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 
 const PAGE_SIZE = 50;
 type RequestFilter = "ALL" | DeviceChangeRequest["status"];
@@ -52,7 +53,7 @@ export function AdminSavedSheetsPanel() {
   const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
   return (
     <section className="panel-card">
-      {error && <p className="notice-error mb-4" role="alert">{error}</p>}
+      <FeedbackDialog message={error} tone="error" onClose={() => setError("")} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">Attendance archive</p>
@@ -145,8 +146,14 @@ export function AdminDeviceChangesPanel() {
   const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
   return (
     <section className="panel-card">
-      {error && <p className="notice-error mb-4" role="alert">{error}</p>}
-      {notice && <p className="notice-success mb-4" role="status">{notice}</p>}
+      <FeedbackDialog
+        message={error || notice}
+        tone={error ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setNotice("");
+        }}
+      />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">Device audit</p>

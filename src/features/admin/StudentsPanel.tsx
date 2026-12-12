@@ -9,6 +9,7 @@ import {
   updateAdminStudent,
   type StudentImportRow,
 } from "../../services/admin";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 
 type ActiveFilter = "all" | "active" | "inactive";
 type MappingKey = keyof StudentImportRow;
@@ -360,8 +361,14 @@ export function StudentsPanel({ departments }: { departments: Department[] }) {
 
   return (
     <div className="space-y-5">
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {notice && <p className="notice-success" role="status">{notice}</p>}
+      <FeedbackDialog
+        message={error || notice}
+        tone={error ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setNotice("");
+        }}
+      />
 
       <section className="panel-card">
         <p className="eyebrow">Roster onboarding</p>

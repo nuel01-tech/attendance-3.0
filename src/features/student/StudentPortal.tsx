@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { Department, LectureSession, Student, StudentDevice } from "../../types/attendance";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 import { prefetchQrScanner, QrScanner } from "../../components/QrScanner";
 import {
   claimStudentDevice,
@@ -551,13 +552,23 @@ export function StudentPortal({ user }: StudentPortalProps) {
 
   return (
     <div className="space-y-5">
+      <FeedbackDialog
+        message={error || qrError || attendanceNotice || notice}
+        tone={error || qrError ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setQrError("");
+          setAttendanceNotice("");
+          setNotice("");
+        }}
+      />
       {mode === "loading" ? (
         <section className="panel-card text-sm text-slate-600" role="status">Checking your roster and device…</section>
       ) : mode === "error" ? (
         <section className="panel-card">
           <p className="eyebrow">Student access</p>
           <h2 className="section-title">Could not restore this device</h2>
-          <p className="notice-error mt-4" role="alert">{error}</p>
+          <p className="mt-4 text-sm leading-6 text-slate-600">Your device binding has not been changed. Check the connection and required Supabase setup, then retry.</p>
           <p className="mt-3 text-sm leading-6 text-slate-600">Your existing device binding has not been changed. Check the connection and required Supabase setup, then retry.</p>
           <button className="button-secondary mt-5" type="button" onClick={() => window.location.reload()}>Try again</button>
         </section>
@@ -572,7 +583,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
             <label className="field-label">Matric number
               <input autoComplete="off" required maxLength={40} value={matricNumber} onChange={(event) => setMatricNumber(event.target.value.toUpperCase())} placeholder="e.g. CSC/2024/001" />
             </label>
-            {error && <p className="notice-error" role="alert">{error}</p>}
             <button className="button-primary w-full" disabled={busy || departments.length === 0}>{busy ? "Verifying and registering…" : "Continue with matric number"}</button>
           </form>
         </section>
@@ -600,9 +610,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
                 {mode === "ready" ? "Device verified" : (activeRequest || recoverySubmitted) ? "Change pending" : "Recovery required"}
               </span>
             </div>
-            {notice && <p className="notice-success mt-4" role="status">{notice}</p>}
-            {error && <p className="notice-error mt-4" role="alert">{error}</p>}
-
             {mode === "phone-change" && (
               <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4">
                 {(activeRequest || recoverySubmitted) ? (
@@ -782,7 +789,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
                       {!location && liveAccuracyHint !== null && ` (refining ±${Math.round(liveAccuracyHint)} m)`}
                     </p>
                   </div>
-                  {qrError && <p className="notice-error mt-4" role="alert">{qrError}</p>}
                   <button
                     className="button-secondary mt-3"
                     disabled={qrBusy}
@@ -790,7 +796,6 @@ export function StudentPortal({ user }: StudentPortalProps) {
                   >
                     {qrBusy ? "Checking location…" : "Refresh location and sessions"}
                   </button>
-                  {attendanceNotice && <p className="notice-success mt-4" role="status">{attendanceNotice}</p>}
                   <div className="mt-5">
                     <h3 className="font-bold text-ink">Active lectures</h3>
                     {sessions.length === 0 ? (

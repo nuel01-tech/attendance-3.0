@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 import type {
   AcademicLevel,
   Department,
@@ -45,7 +46,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
   const [showScanner, setShowScanner] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
   const [courseCode, setCourseCode] = useState("");
-  const [departmentId, setDepartmentId] = useState("");
+  const [selectedDepartmentIds, setSelectedDepartmentIds] = useState<string[]>([]);
   const [isGeneralCourse, setIsGeneralCourse] = useState(false);
   const [level, setLevel] = useState<AcademicLevel | "">("");
   const [duration, setDuration] = useState(60);
@@ -152,6 +153,10 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
       setError("Verify a hall QR and select a course level first.");
       return;
     }
+    if (!isGeneralCourse && selectedDepartmentIds.length === 0) {
+      setError("Select at least one department, or mark the course as General / All Departments.");
+      return;
+    }
     setStarting(true);
     setError("");
     setNotice("");
@@ -159,7 +164,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
       const sessionId = await startLectureSession({
         p_qr_token: hallToken,
         p_course_code: courseCode.trim().toUpperCase(),
-        p_department_id: isGeneralCourse ? null : departmentId,
+        p_department_ids: isGeneralCourse ? [] : selectedDepartmentIds,
         p_is_general_course: isGeneralCourse,
         p_level: level,
         p_duration_minutes: duration,
@@ -248,12 +253,10 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
   const dialogs = (
     <>
       {(error || notice) && (
-        <LecturerDialog
-          title={error ? "Something went wrong" : "Done"}
+        <FeedbackDialog
           message={error || notice}
           tone={error ? "error" : "success"}
-          onCancel={dismissFeedback}
-          onConfirm={dismissFeedback}
+          onClose={dismissFeedback}
         />
       )}
       {sessionToDelete && (
@@ -337,9 +340,9 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                       <p className="mt-2 text-sm text-slate-700">{request.reason}</p>
                       <p className="mt-2 text-xs text-slate-500">{new Date(request.created_at).toLocaleString()}</p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="grid w-full min-w-0 max-w-full gap-2 sm:flex sm:w-auto sm:flex-wrap">
                       <button
-                        className="button-secondary"
+                        className="button-secondary w-full sm:w-auto"
                         disabled={reviewingRequestId === request.id}
                         onClick={() => void handleReview(request, false)}
                       >
@@ -386,7 +389,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
           <p className="mt-1 text-sm text-slate-600">Review requests from students in your department on a separate page.</p>
         </div>
         <button
-          className="button-secondary"
+          className="button-secondary w-full sm:w-auto"
           type="button"
           onClick={() => navigateToLecturerPath("/lecturer/device-requests")}
         >
@@ -462,7 +465,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
           )}
 
           {hall && (
-            <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void beginSession(event)}>
+            <form className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2" onSubmit={(event) => void beginSession(event)}>
               <label className="field-label">
                 Course code
                 <input
@@ -473,22 +476,39 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                   placeholder="e.g. CSC 301"
                 />
               </label>
-              <label className="field-label">
-                Department
-                <select
-                  required={!isGeneralCourse}
-                  disabled={isGeneralCourse}
-                  value={isGeneralCourse ? "" : departmentId}
-                  onChange={(event) => setDepartmentId(event.target.value)}
-                >
-                  <option value="">Select department</option>
+              <fieldset
+                className="min-w-0 rounded-2xl border border-slate-200 p-4 sm:col-span-2"
+                disabled={isGeneralCourse}
+              >
+                <legend className="px-1 text-sm font-semibold text-slate-700">Departments taking this course</legend>
+                <p className="mb-3 text-xs leading-5 text-slate-500">
+                  Select every department whose students may attend at the chosen level.
+                </p>
+                <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {departments.map((department) => (
-                    <option key={department.id} value={department.id}>
-                      {department.code} — {department.name}
-                    </option>
+                    <label
+                      key={department.id}
+                      className="flex min-w-0 items-start gap-3 rounded-xl border border-slate-100 p-3 text-sm"
+                    >
+                      <input
+                        className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-forest focus:ring-forest"
+                        type="checkbox"
+                        checked={selectedDepartmentIds.includes(department.id)}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setSelectedDepartmentIds((current) => checked
+                            ? [...current, department.id]
+                            : current.filter((id) => id !== department.id));
+                        }}
+                      />
+                      <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                        <span className="block font-bold text-ink">{department.code}</span>
+                        <span className="block text-xs leading-5 text-slate-600">{department.name}</span>
+                      </span>
+                    </label>
                   ))}
-                </select>
-              </label>
+                </div>
+              </fieldset>
               <label className="field-label">
                 Level
                 <select
@@ -515,7 +535,10 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                   className="h-4 w-4 rounded border-slate-300 text-forest focus:ring-forest"
                   type="checkbox"
                   checked={isGeneralCourse}
-                  onChange={(event) => setIsGeneralCourse(event.target.checked)}
+                  onChange={(event) => {
+                    setIsGeneralCourse(event.target.checked);
+                    if (event.target.checked) setSelectedDepartmentIds([]);
+                  }}
                 />
                 General / All Departments
               </label>
@@ -573,9 +596,9 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                           </p>
                         )}
                       </div>
-                      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                      <div className="grid w-full min-w-0 max-w-full gap-2 sm:flex sm:w-auto sm:flex-wrap">
                         <button
-                          className="button-secondary"
+                          className="button-secondary w-full sm:w-auto"
                           disabled={savingSessionId === session.id}
                           onClick={() => void updateSnapshot(session)}
                         >
@@ -584,13 +607,13 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                         {sheet && (
                           <>
                             <button
-                              className="button-secondary"
+                              className="button-secondary w-full sm:w-auto"
                               onClick={() => setExpandedSheetId(expanded ? "" : session.id)}
                             >
                               {expanded ? "Hide lists" : "Inspect"}
                             </button>
                             <button
-                              className="button-primary"
+                              className="button-primary w-full sm:w-auto"
                               disabled={exportingSheetId === sheet.id}
                               onClick={() => void downloadSheet(sheet)}
                             >
@@ -599,7 +622,7 @@ export function LecturerPortal({ user, lecturerIdentifier, showDeviceRequests }:
                           </>
                         )}
                         <button
-                          className="button-secondary text-rose-700 hover:border-rose-300 hover:text-rose-800"
+                          className="button-secondary w-full text-rose-700 hover:border-rose-300 hover:text-rose-800 sm:w-auto"
                           type="button"
                           onClick={() => setSessionToDelete(session)}
                         >
@@ -704,7 +727,7 @@ function AttendanceList({
             <div key={`${row.matric_number}-${row.marked_at}`} className="min-w-0 max-w-full rounded-xl bg-white p-3">
               <p className="break-words text-sm font-bold text-ink [overflow-wrap:anywhere]">{row.full_name}</p>
               <p className="mt-1 break-words text-xs text-slate-600 [overflow-wrap:anywhere]">
-                {row.matric_number} · {row.department_code} · {row.level} Level
+                {row.matric_number} · {row.department_code} · {row.department_name ?? "Department"} · {row.level} Level
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {new Date(row.marked_at).toLocaleTimeString()} · {Math.round(row.distance_m)} m from hall

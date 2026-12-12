@@ -8,7 +8,8 @@ export async function exportAttendanceSheet(sheet: SavedAttendanceSheet): Promis
     .map((record) => ({
       "Matric Number": record.matric_number,
       "Full Name": record.full_name,
-      Department: record.department_code,
+      "Department Code": record.department_code,
+      Department: record.department_name ?? record.department_code,
       Level: `${record.level} Level`,
       "Marked At": new Date(record.marked_at).toLocaleString(),
       "Distance (m)": Math.round(record.distance_m),
@@ -18,7 +19,8 @@ export async function exportAttendanceSheet(sheet: SavedAttendanceSheet): Promis
     .map((record) => ({
       "Matric Number": record.matric_number,
       "Full Name": record.full_name,
-      Department: record.department_code,
+      "Department Code": record.department_code,
+      Department: record.department_name ?? record.department_code,
       Level: `${record.level} Level`,
       Reason: record.reason ?? "Carry-over",
       "Marked At": new Date(record.marked_at).toLocaleString(),
@@ -29,14 +31,14 @@ export async function exportAttendanceSheet(sheet: SavedAttendanceSheet): Promis
   XLSX.utils.book_append_sheet(
     workbook,
     XLSX.utils.json_to_sheet(marked, {
-      header: ["Matric Number", "Full Name", "Department", "Level", "Marked At", "Distance (m)"],
+      header: ["Matric Number", "Full Name", "Department Code", "Department", "Level", "Marked At", "Distance (m)"],
     }),
     "Marked",
   );
   XLSX.utils.book_append_sheet(
     workbook,
     XLSX.utils.json_to_sheet(carryover, {
-      header: ["Matric Number", "Full Name", "Department", "Level", "Reason", "Marked At", "Distance (m)"],
+      header: ["Matric Number", "Full Name", "Department Code", "Department", "Level", "Reason", "Marked At", "Distance (m)"],
     }),
     "Carry-over",
   );

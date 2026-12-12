@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Html5QrcodeScanner } from "html5-qrcode";
+import { FeedbackDialog } from "./FeedbackDialog";
 
 let scannerModulePromise: Promise<typeof import("html5-qrcode")> | null = null;
 
@@ -76,8 +77,12 @@ export function QrScanner({ onScan }: QrScannerProps) {
   }, [elementId]);
 
   return (
-    <div>
-      {loadError && <p className="notice-error mb-3">{loadError} Use the manual QR field instead.</p>}
+    <div className="min-w-0 w-full max-w-full">
+      <FeedbackDialog
+        message={loadError ? `${loadError} Use the manual QR field instead.` : ""}
+        tone="error"
+        onClose={() => setLoadError("")}
+      />
       <div id={elementId} className="qr-reader overflow-hidden rounded-2xl" />
     </div>
   );

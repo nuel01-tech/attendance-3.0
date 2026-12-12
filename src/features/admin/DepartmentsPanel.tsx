@@ -6,6 +6,7 @@ import {
   listAdminDepartments,
   updateAdminDepartment,
 } from "../../services/admin";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 
 interface DepartmentDraft {
   code: string;
@@ -95,8 +96,14 @@ export function DepartmentsPanel({ onChanged }: { onChanged: () => Promise<void>
 
   return (
     <div className="space-y-5">
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {notice && <p className="notice-success" role="status">{notice}</p>}
+      <FeedbackDialog
+        message={error || notice}
+        tone={error ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setNotice("");
+        }}
+      />
 
       <section className="panel-card">
         <p className="eyebrow">Academic structure</p>

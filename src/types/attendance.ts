@@ -112,6 +112,7 @@ export interface SavedAttendanceSheetRecord {
   matric_number: string;
   full_name: string;
   department_code: string;
+  department_name?: string;
   level: AcademicLevel;
   device_id: string;
   status: Exclude<AttendanceStatus, "REJECTED">;
@@ -157,7 +158,7 @@ export interface CreateDeviceChangeRequestArgs {
 export interface StartLectureSessionArgs {
   p_qr_token: string;
   p_course_code: string;
-  p_department_id: string | null;
+  p_department_ids: string[];
   p_is_general_course: boolean;
   p_level: AcademicLevel;
   p_duration_minutes: number;

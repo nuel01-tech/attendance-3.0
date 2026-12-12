@@ -56,6 +56,8 @@ The `20261212000100_short_hall_codes.sql` migration enables short public hall co
 
 The `20261212000200_safe_session_and_hall_deletion.sql` migration adds lecturer-authorized deletion for sessions with no attendance history and a safe Super Admin hall-removal RPC. Sessions with attendance history are retained, and halls referenced by sessions are deactivated instead of deleted. Apply this migration before deploying the matching frontend.
 
+The `20261212000300_multi_department_lecture_sessions.sql` migration lets lecturers select multiple departments for a shared course session. Students from any selected department are eligible at the session's selected level; general courses remain open across departments. Saved attendance exports include each student's department code and full department name. Apply this migration before deploying the matching frontend.
+
 Optional local migration/function check (requires Docker Desktop):
 
 ```powershell

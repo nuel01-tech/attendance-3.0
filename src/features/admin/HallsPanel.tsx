@@ -12,6 +12,7 @@ import {
   type HallFormValues,
 } from "../../services/admin";
 import { getCurrentLocation } from "../../lib/location";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 
 interface QrCard extends AdminHallQrResult {
   image: string;
@@ -238,8 +239,14 @@ export function HallsPanel() {
 
   return (
     <div className="space-y-5">
-      {error && <p className="notice-error" role="alert">{error}</p>}
-      {notice && <p className="notice-success" role="status">{notice}</p>}
+      <FeedbackDialog
+        message={error || notice}
+        tone={error ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setNotice("");
+        }}
+      />
 
       <section className="panel-card">
         <div className="flex flex-wrap items-start justify-between gap-3">

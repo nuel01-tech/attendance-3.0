@@ -101,6 +101,10 @@ export interface Database {
           is_active?: boolean;
         }
       >;
+      lecture_session_departments: Table<
+        { session_id: string; department_id: string; created_at: string },
+        { session_id: string; department_id: string; created_at?: string }
+      >;
       attendance_records: Table<
         AttendanceRecord,
         Omit<AttendanceRecord, "id" | "marked_at"> & {
@@ -243,7 +247,7 @@ export interface Database {
         Args: {
           p_qr_token: string;
           p_course_code: string;
-          p_department_id: string | null;
+          p_department_ids: string[];
           p_is_general_course: boolean;
           p_level: number;
           p_duration_minutes: number;

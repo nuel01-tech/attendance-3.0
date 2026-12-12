@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Department } from "../../types/attendance";
 import { listActiveDepartments } from "../../services/attendance";
+import { FeedbackDialog } from "../../components/FeedbackDialog";
 import {
   assignLecturerDepartment,
   listApprovedLecturers,
@@ -123,6 +124,14 @@ export function LecturerApprovalsPanel() {
 
   return (
     <section className="panel-card">
+      <FeedbackDialog
+        message={error || notice}
+        tone={error ? "error" : "success"}
+        onClose={() => {
+          setError("");
+          setNotice("");
+        }}
+      />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="eyebrow">Staff access control</p>
@@ -133,8 +142,6 @@ export function LecturerApprovalsPanel() {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
-      {error && <p className="notice-error mt-4" role="alert">{error}</p>}
-      {notice && <p className="notice-success mt-4" role="status">{notice}</p>}
       {loading ? (
         <p className="mt-6 text-sm text-slate-600" role="status">Loading applications…</p>
       ) : applications.length === 0 ? (

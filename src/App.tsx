@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
+import { FeedbackDialog } from "./components/FeedbackDialog";
 import type { Department } from "./types/attendance";
 import { getLecturerAuthEmail } from "./lib/lecturerAuth";
 import { studentSupabase, supabase, supabaseConfigured } from "./lib/supabase";
@@ -127,7 +128,7 @@ function InstallGate({ state }: { state: ReturnType<typeof useInstallPrompt> }) 
           </>}
         </div>
         {!state.isIOS && state.canInstall && <button className="button-primary mt-5 w-full" onClick={() => void handleInstall()}>Install Camp OOU</button>}
-        {message && <p className="notice-success mt-4" role="status">{message}</p>}
+        <FeedbackDialog message={message} tone="success" onClose={() => setMessage("")} />
         <p className="mt-6 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">Use a normal browser window. Private/incognito browsing is unsupported because registration needs persistent device storage. Websites cannot reliably detect or block private mode.</p>
       </section>
     </main>
@@ -247,8 +248,14 @@ function AuthPanel({ mode, onBack }: { mode: "lecturer" | "admin"; onBack: () =>
         <label className="field-label">Password
           <input type="password" autoComplete={registering ? "new-password" : "current-password"} required minLength={registering ? 8 : 1} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={registering ? "At least 8 characters" : "Password"} />
         </label>
-        {error && <p className="notice-error" role="alert">{error}</p>}
-        {notice && <p className="notice-success" role="status">{notice}</p>}
+        <FeedbackDialog
+          message={error || notice}
+          tone={error ? "error" : "success"}
+          onClose={() => {
+            setError("");
+            setNotice("");
+          }}
+        />
         <button className="button-primary w-full" disabled={busy}>
           {busy ? "Please wait…" : registering ? "Submit lecturer application" : "Sign in"}
         </button>
@@ -323,6 +330,7 @@ function LecturerPendingScreen({ session }: { session: Session }) {
 
   return (
     <section className="panel-card mx-auto w-full max-w-xl">
+      <FeedbackDialog message={error} tone="error" onClose={() => setError("")} />
       <p className="eyebrow">Lecturer account review</p>
       <h1 className="section-title">
         {status === "APPROVED" ? "Your account is approved" : status === "REJECTED" ? "Application not approved" : "Lecturer access is not active yet"}
@@ -338,9 +346,8 @@ function LecturerPendingScreen({ session }: { session: Session }) {
       ) : status === "MISSING" ? (
         <p className="mt-3 text-sm leading-6 text-slate-600">This account has no lecturer application. Sign out and submit a lecturer access request.</p>
       ) : (
-        <p className="notice-error mt-4" role="alert">{error || "Could not verify your application."}</p>
+        <p className="mt-4 text-sm leading-6 text-slate-600">We could not verify your application. Try again later or sign out.</p>
       )}
-      {error && status !== "ERROR" && <p className="notice-error mt-4" role="alert">{error}</p>}
       <div className="mt-6 flex flex-wrap gap-2">
         {status === "APPROVED" && (
           <button className="button-primary flex-1" disabled={refreshing} type="button" onClick={() => void refreshAccess()}>
@@ -390,15 +397,15 @@ function AuthenticatedShell({ session }: { session: Session }) {
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <header className="mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <p className="eyebrow">University services</p>
           <h1 className="text-xl font-extrabold tracking-tight text-ink">Camp OOU</h1>
-          {!user.is_anonymous && <p className="mt-1 text-sm text-slate-600">{user.email}</p>}
+          {!user.is_anonymous && <p className="mt-1 break-words text-sm text-slate-600 [overflow-wrap:anywhere]">{user.email}</p>}
         </div>
         {!user.is_anonymous && <button className="button-secondary" onClick={() => void signOut()}>Sign out</button>}
       </header>
-      {signOutError && <p className="notice-error mb-4" role="alert">{signOutError}</p>}
+      <FeedbackDialog message={signOutError} tone="error" onClose={() => setSignOutError("")} />
 
       {portal === "admin" ? canUseAdminPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading Super Admin tools…</div>}>
@@ -406,7 +413,7 @@ function AuthenticatedShell({ session }: { session: Session }) {
         </Suspense>
       ) : (
         <section className="panel-card">
-          <p className="notice-error">Super Admin access is required for this route.</p>
+          <p className="text-sm leading-6 text-slate-700">Super Admin access is required for this route. Sign in with an authorized account.</p>
         </section>
       ) : portal === "lecturer" ? canUseLecturerPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading lecturer workspace…</div>}>
@@ -418,7 +425,7 @@ function AuthenticatedShell({ session }: { session: Session }) {
         </Suspense>
       ) : (
         <section className="panel-card">
-          <p className="notice-error">Lecturer access is required for this route.</p>
+          <p className="text-sm leading-6 text-slate-700">Lecturer access is required for this route. Sign in with an authorized account.</p>
         </section>
       ) : canUseStudentPortal ? (
         <Suspense fallback={<div className="panel-card text-sm text-slate-600" role="status">Loading student portal…</div>}>
@@ -426,7 +433,7 @@ function AuthenticatedShell({ session }: { session: Session }) {
         </Suspense>
       ) : (
         <section className="panel-card">
-          <p className="notice-error">Student access is required for this route.</p>
+          <p className="text-sm leading-6 text-slate-700">Student access is required for this route. Sign in with an authorized account.</p>
         </section>
       )}
     </>
@@ -555,10 +562,10 @@ export default function App() {
           <p className="mt-2 text-sm leading-6 text-slate-600">Add the Supabase project URL and publishable key to Netlify. Never put a service-role key in the browser.</p>
         </section></main>
       ) : !installState.installed && isStudentRoute ? <InstallGate state={installState} /> : (
-        <main className="mx-auto min-h-screen w-full max-w-6xl px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
+        <main className="mx-auto min-h-screen w-full min-w-0 max-w-6xl overflow-x-clip px-4 pb-12 pt-5 sm:px-7 sm:pt-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><span className="h-2 w-2 rounded-full bg-forest" />Camp OOU · University attendance</div>
           {authLoading ? <div className="panel-card text-sm text-slate-600" role="status">Preparing Camp OOU…</div> :
-            authError ? <section className="panel-card"><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="notice-error mt-4" role="alert">{authError}</p><p className="mt-3 text-sm leading-6 text-slate-600">Check your internet connection and verify Anonymous Sign-Ins are enabled under Supabase Authentication settings.</p><div className="mt-4 flex flex-wrap gap-2"><button className="button-primary" type="button" onClick={retryAuth}>Retry sign in</button><button className="button-secondary" type="button" onClick={() => navigateToPath("/")}>Back to home</button></div></section> :
+            authError ? <section className="panel-card"><FeedbackDialog message={authError} tone="error" onClose={() => setAuthError("")} /><p className="eyebrow">Secure connection</p><h1 className="section-title">Camp OOU could not start</h1><p className="mt-3 text-sm leading-6 text-slate-600">Check your internet connection and verify Anonymous Sign-Ins are enabled under Supabase Authentication settings.</p><div className="mt-4 flex flex-wrap gap-2"><button className="button-primary" type="button" onClick={retryAuth}>Retry sign in</button><button className="button-secondary" type="button" onClick={() => navigateToPath("/")}>Back to home</button></div></section> :
             session?.user.is_anonymous && isStaffRoute ? <AuthPanel mode={isAdminRoute ? "admin" : "lecturer"} onBack={() => navigateToPath("/")} /> :
             session?.user.is_anonymous && pathname === "/" ? <PublicLanding /> :
             session && !session.user.is_anonymous && !["lecturer", "super_admin"].includes(String(session.user.app_metadata.role ?? "")) ? <LecturerPendingScreen session={session} /> :
