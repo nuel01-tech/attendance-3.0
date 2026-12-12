@@ -77,6 +77,17 @@ function PublicLanding() {
             </span>
             <span aria-hidden="true" className="text-2xl text-forest transition-transform group-hover:translate-x-1">→</span>
           </button>
+          <button
+            className="group flex min-h-28 items-center justify-between rounded-2xl border border-slate-200 bg-white px-6 py-5 text-left text-ink transition hover:border-forest focus:outline-none focus:ring-2 focus:ring-forest focus:ring-offset-2"
+            onClick={() => navigateToPath("/admin")}
+            type="button"
+          >
+            <span>
+              <span className="block text-lg font-bold">Super Admin sign in</span>
+              <span className="mt-1 block text-sm text-slate-500">Restricted administrator access</span>
+            </span>
+            <span aria-hidden="true" className="text-2xl text-forest transition-transform group-hover:translate-x-1">→</span>
+          </button>
         </div>
       </section>
       <footer className="mt-20 border-t border-slate-200 pt-5 text-xs text-slate-500">
